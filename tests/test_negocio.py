@@ -1,13 +1,16 @@
 import csv
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from subprocess import run
 
 import pytest
 
+from banco_agil.bloqueio_base import bloqueio_base
 from banco_agil.dados import preparar_dados
-from banco_agil.negocio import BancoCsv, DadosIndisponiveis, calcular_score, ler_dinheiro
+from banco_agil.negocio import BancoCsv, DadosIndisponiveis, ScoreAlterado, calcular_score, ler_dinheiro
 
 
 CPF = "01234567899"
@@ -126,3 +129,67 @@ def test_escritas_em_sessoes_concorrentes_aplicam_aumento_uma_vez(base):
         resultados = list(executor.map(tentar, range(8)))
     assert resultados.count("aprovado") == 1
     assert len(ler(pasta / HISTORICO)[1]) == 1
+
+
+def test_lock_de_base_coordena_outro_processo_e_permite_nova_tentativa(base):
+    _, pasta = base
+    historico = pasta / HISTORICO
+    antes = historico.read_bytes()
+    raiz = Path(__file__).resolve().parents[1]
+    programa = """
+import sys
+from decimal import Decimal
+from pathlib import Path
+from banco_agil.negocio import BancoCsv, DadosIndisponiveis
+
+banco = BancoCsv(Path(sys.argv[1]))
+try:
+    pedido = banco.solicitar_aumento(sys.argv[2], Decimal("1500"))
+except DadosIndisponiveis as erro:
+    print(erro)
+    sys.exit(2)
+print(pedido.status)
+"""
+
+    def pedir_em_outro_processo():
+        return run(
+            [sys.executable, "-B", "-c", programa, str(pasta), CPF],
+            cwd=raiz, check=False, capture_output=True, text=True, timeout=15,
+        )
+
+    with bloqueio_base(pasta):
+        bloqueado = pedir_em_outro_processo()
+        assert bloqueado.returncode == 2, bloqueado.stderr
+        assert "base de atendimento está ocupada" in bloqueado.stdout
+        assert historico.read_bytes() == antes
+
+    concluido = pedir_em_outro_processo()
+    assert concluido.returncode == 0, concluido.stderr
+    assert concluido.stdout.strip() == "aprovado"
+    assert [linha["status_pedido"] for linha in ler(historico)[1]] == ["aprovado"]
+
+
+def test_score_desatualizado_impede_registro_ate_nova_confirmacao(base):
+    banco, pasta = base
+    outra_sessao = BancoCsv(pasta)
+    outra_sessao.atualizar_score(CPF, 570)
+    historico = pasta / HISTORICO
+    antes = historico.read_bytes()
+
+    with pytest.raises(ScoreAlterado) as alterado:
+        banco.solicitar_aumento(CPF, Decimal("3000"), score_esperado=350)
+
+    assert alterado.value.score_atual == 570
+    assert historico.read_bytes() == antes
+    assert banco.solicitar_aumento(CPF, Decimal("3000"), score_esperado=570).status == "aprovado"
+    assert [linha["status_pedido"] for linha in ler(historico)[1]] == ["aprovado"]
+
+
+@pytest.mark.parametrize("score", [True, -1, 1001])
+def test_rejeita_score_esperado_fora_do_contrato(base, score):
+    banco, pasta = base
+    historico = pasta / HISTORICO
+    antes = historico.read_bytes()
+    with pytest.raises(ValueError, match="score esperado"):
+        banco.solicitar_aumento(CPF, Decimal("1500"), score_esperado=score)
+    assert historico.read_bytes() == antes

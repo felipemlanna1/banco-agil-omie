@@ -3,15 +3,19 @@
 import csv
 import re
 import unicodedata
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from os import fsync, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from threading import RLock
 from typing import Literal
+
+from filelock import Timeout
+
+from banco_agil.bloqueio_base import bloqueio_base
 
 
 CLIENTES = ("cpf", "data_nascimento", "limite_credito", "score")
@@ -24,14 +28,19 @@ SOLICITACOES = (
     "status_pedido",
 )
 
-# A aplicação local usa um processo. Requisições simultâneas do Streamlit,
-# inclusive de instâncias diferentes de BancoCsv, compartilham este lock.
-_acesso_csv = RLock()
 _centavo = Decimal("0.01")
 
 
 class DadosIndisponiveis(RuntimeError):
     """Uma base faltante, ilegível ou inconsistente impediu a operação."""
+
+
+class ScoreAlterado(RuntimeError):
+    """O score mudou antes da confirmação da reanálise."""
+
+    def __init__(self, score_atual: int):
+        self.score_atual = score_atual
+        super().__init__("O score do cadastro mudou antes da reanálise.")
 
 
 @dataclass(frozen=True)
@@ -173,6 +182,17 @@ def _score_csv(campo: str) -> int:
 class BancoCsv:
     def __init__(self, diretorio: Path):
         self._diretorio = Path(diretorio)
+        self._bloqueio = bloqueio_base(self._diretorio)
+
+    @contextmanager
+    def _acesso_csv(self) -> Iterator[None]:
+        try:
+            with self._bloqueio:
+                yield
+        except Timeout as erro:
+            raise DadosIndisponiveis("A base de atendimento está ocupada. Tente novamente.") from erro
+        except OSError as erro:
+            raise DadosIndisponiveis("Não foi possível acessar a base de atendimento.") from erro
 
     def _clientes(self) -> dict[str, dict[str, str]]:
         clientes = {}
@@ -195,7 +215,7 @@ class BancoCsv:
 
     def autenticar(self, cpf: str, nascimento: str) -> bool:
         cpf, nascimento = normalizar_cpf(cpf), normalizar_nascimento(nascimento)
-        with _acesso_csv:
+        with self._acesso_csv():
             cliente = self._clientes().get(cpf)
             return cliente is not None and normalizar_nascimento(cliente["data_nascimento"]) == nascimento
 
@@ -231,7 +251,7 @@ class BancoCsv:
 
     def consultar_limite(self, cpf: str) -> Decimal:
         cpf = normalizar_cpf(cpf)
-        with _acesso_csv:
+        with self._acesso_csv():
             return self._limite_vigente(cpf, self._cliente(cpf), self._historico())
 
     def _limite_para_score(self, score: int) -> Decimal:
@@ -256,11 +276,19 @@ class BancoCsv:
             raise DadosIndisponiveis(f"As faixas em {arquivo} devem cobrir de 0 a 1000.")
         return limite
 
-    def solicitar_aumento(self, cpf: str, novo_limite: Decimal) -> ResultadoSolicitacao:
+    def solicitar_aumento(
+        self, cpf: str, novo_limite: Decimal, *, score_esperado: int | None = None
+    ) -> ResultadoSolicitacao:
         cpf, novo_limite = normalizar_cpf(cpf), ler_dinheiro(novo_limite)
+        if score_esperado is not None and (type(score_esperado) is not int or not 0 <= score_esperado <= 1000):
+            raise ValueError("O score esperado deve ser um inteiro entre 0 e 1000.")
         arquivo = self._diretorio / "solicitacoes_aumento_limite.csv"
-        with _acesso_csv:
+        with self._acesso_csv():
             cliente = self._cliente(cpf)
+            if score_esperado is not None:
+                score_atual = _score_csv(cliente["score"])
+                if score_atual != score_esperado:
+                    raise ScoreAlterado(score_atual)
             historico = self._historico()
             atual = self._limite_vigente(cpf, cliente, historico)
             if novo_limite <= atual:
@@ -295,7 +323,7 @@ class BancoCsv:
         cpf = normalizar_cpf(cpf)
         if type(score) is not int or not 0 <= score <= 1000:
             raise ValueError("O score deve ser um inteiro entre 0 e 1000.")
-        with _acesso_csv:
+        with self._acesso_csv():
             clientes = self._clientes()
             cliente = clientes.get(cpf)
             if cliente is None:
