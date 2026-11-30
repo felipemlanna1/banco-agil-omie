@@ -23,7 +23,7 @@ flowchart LR
     X -. "Cotação ao vivo" .-> API["AwesomeAPI"]
 ```
 
-O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados necessários ao próximo turno. A interface envia uma mensagem por vez e guarda o estado retornado. A primeira execução cria cópias de trabalho dos CSVs em `.dados/`. Cada execução reutiliza os arquivos existentes.
+O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados necessários ao próximo turno. A interface envia uma mensagem por vez e guarda o estado retornado. Uma pasta de trabalho nova recebe cópias dos CSVs em `.dados/`. Se a base de trabalho ficar incompleta, o atendimento informa indisponibilidade e preserva os arquivos restantes.
 
 | Arquivo | Responsabilidade |
 | --- | --- |
@@ -31,6 +31,8 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 | [banco_agil/fluxo.py](banco_agil/fluxo.py) | Define o estado, o roteamento e as ações de cada papel. |
 | [banco_agil/negocio.py](banco_agil/negocio.py) | Consulta clientes e faixas de score, registra pedidos e atualiza o score. |
 | [banco_agil/integracoes.py](banco_agil/integracoes.py) | Consulta a AwesomeAPI e oferece interpretação opcional de intenção pelo Gemini. |
+| [banco_agil/http_json.py](banco_agil/http_json.py) | Controla destinos HTTPS, redirecionamentos e o limite de resposta dos dois provedores. |
+| [banco_agil/linguagem.py](banco_agil/linguagem.py) | Normaliza as frases e valida entradas interpretadas na etapa atual. |
 | [banco_agil/dados.py](banco_agil/dados.py) | Cria as cópias dos arquivos fictícios, preservando os dados de trabalho. |
 | [tests/](tests/) | Verifica as regras de negócio, o grafo, os CSVs e as integrações. |
 
@@ -39,16 +41,17 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 - A triagem valida CPF e nascimento juntos. Encerra após três pares válidos que não correspondem ao cadastro.
 - O crédito consulta o limite vigente, registra cada solicitação em CSV e decide com base na faixa do score. Quando o aumento é recusado, oferece a entrevista e aguarda consentimento.
 - A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
-- O câmbio consulta uma moeda suportada via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
+- O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
 - O pedido de encerramento pode ser feito durante qualquer etapa. Entradas inválidas, arquivos indisponíveis e falhas de API recebem orientações para continuar ou tentar novamente.
+- A interface mantém a identidade **Assistente virtual** durante as transições. Atalhos aparecem após autenticar. É possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso.
 
 ## Desafios enfrentados e soluções
 
 O pedido precisa permanecer rastreável quando uma gravação falha. A lógica grava primeiro o registro pendente, atualiza o status no mesmo registro e reutiliza o pendente quando o fluxo é retomado. O limite vigente considera o histórico de pedidos aprovados.
 
-O texto livre precisa virar uma intenção antes de disparar uma ação. O roteador interpreta localmente os casos conhecidos. Se configurado, o Gemini classifica somente a mensagem de triagem e devolve opções restritas. CPF, nascimento, respostas financeiras, cálculo de score e decisão de crédito ficam no fluxo determinístico.
+O texto livre precisa virar uma intenção antes de disparar uma ação. O roteador interpreta localmente os casos conhecidos. Se configurado, o Gemini recebe um vocabulário filtrado na triagem autenticada e sugere somente a ação. Uma sugestão de câmbio leva a uma pergunta pela moeda. CPF, nascimento, respostas financeiras, cálculo de score e decisão de crédito ficam no fluxo determinístico.
 
-A cotação externa pode falhar durante a demonstração. O cliente recebe uma orientação para repetir a consulta. Os testes simulam respostas válidas e erros, e a demonstração ao vivo depende da rede e da disponibilidade do provedor.
+A cotação externa pode falhar durante a demonstração. O cliente recebe uma orientação para repetir a consulta. O adaptador exige HTTPS nos destinos previstos e valida formato, tamanho e valor da resposta. Os testes simulam sucesso e falhas. A demonstração ao vivo depende da disponibilidade do provedor.
 
 ## Escolhas técnicas e justificativas
 
@@ -76,8 +79,12 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
 - **Câmbio.** Em uma nova conversa, autentique-se e digite `cotação do dólar`. O valor exibido depende da hora da consulta.
 - **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
-- **Dados.** Use `BANCO_AGIL_DADOS_DIR` para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível.
+- **Conversa.** Depois de autenticar, pergunte pelo limite e pela cotação na mesma frase. Escolha por onde começar. Para sair, use o botão ou escreva “Pode encerrar meu atendimento, por favor?”.
+- **Dados.** Use `BANCO_AGIL_DADOS_DIR` na interface para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível. Em caso de arquivo ausente na base existente, restaure a cópia de segurança ou escolha uma pasta nova para uma demonstração independente.
 - **Chaves opcionais.** Use `AWESOMEAPI_KEY` para autenticar sua conta de câmbio e `GEMINI_API_KEY` para habilitar a interpretação opcional. `GEMINI_MODEL` permite selecionar o modelo. A demonstração local pode ser feita sem essas chaves. O câmbio precisa de acesso à internet.
+- **Ambiente.** O Streamlit abre em `127.0.0.1` por padrão. Use os dados fictícios exibidos na interface.
+
+O GitHub Actions verifica Python com Ruff, aplica análise estática de segurança com Bandit e roda pytest. [Workflow](.github/workflows/qualidade.yml)
 
 O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisões em primeira pessoa. O [roteiro de evidências](.claude/skills/pipeline/EVIDENCIA-POR-CRITERIO.md) descreve os requisitos que orientaram a revisão.
 

@@ -28,5 +28,9 @@ jobs:
         run: uv python install 3.12
       - name: Sincronizar ambiente
         run: uv sync --locked
+      - name: Revisar qualidade do Python
+        run: uvx ruff==0.17.6 check --select E4,E7,E9,F,B,UP app.py banco_agil tests
+      - name: Revisar segurança estática
+        run: uvx bandit==1.9.4 -q -r app.py banco_agil
       - name: Executar suíte
         run: uv run --locked pytest -q
