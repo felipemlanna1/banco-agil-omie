@@ -100,12 +100,14 @@ def main() -> None:
 
     turno = st.session_state.turno
     contexto = turno["contexto"]
-    st.caption(f"Assistente virtual · {ROTULOS_FASE[turno['fase']]}")
+    escolhendo_assunto = contexto.get("etapa") == Etapa.ASSUNTO and "cpf" in contexto
+    rotulo = "Escolha de assunto" if escolhendo_assunto else ROTULOS_FASE[turno["fase"]]
+    st.caption(f"Assistente virtual · {rotulo}")
 
     for papel, texto in st.session_state.historico:
         exibir_mensagem(papel, texto)
 
-    disponivel = turno["fase"] == Fase.TRIAGEM and contexto.get("etapa") == Etapa.ASSUNTO and "cpf" in contexto
+    disponivel = escolhendo_assunto and not contexto.get("opcoes_pendentes")
     atalho = escolher_atalho() if disponivel else None
     mensagem = st.chat_input("Digite sua mensagem", disabled=turno["fase"] == Fase.ENCERRADO)
     mensagem = mensagem or atalho

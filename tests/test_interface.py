@@ -32,12 +32,18 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
 
     autenticar(ui)
     assert {botao.label for botao in ui.button} >= {"Consultar limite", "Pedir aumento", "Ver cotação"}
+    ui.button(key="atalho-consultar limite").click().run()
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert {botao.label for botao in ui.button} >= {"Consultar limite", "Pedir aumento", "Ver cotação"}
+    ui.chat_input[0].set_value("Quanto ainda tenho no cartão e qual é a cotação do euro?").run()
+    assert [botao.label for botao in ui.button] == ["Novo atendimento"]
+    ui.chat_input[0].set_value("a primeira").run()
     ui.button(key="atalho-solicitar aumento de limite").click().run()
     assert ui.session_state.turno["contexto"]["etapa"] == Etapa.VALOR
     assert [botao.label for botao in ui.button] == ["Novo atendimento"]
-    assert len([item for item in ui.session_state.historico if item[0] == "user"]) == 3
+    assert len([item for item in ui.session_state.historico if item[0] == "user"]) == 6
     ui.run()
-    assert len([item for item in ui.session_state.historico if item[0] == "user"]) == 3
+    assert len([item for item in ui.session_state.historico if item[0] == "user"]) == 6
     with (tmp_path / "solicitacoes_aumento_limite.csv").open(newline="", encoding="utf-8") as arquivo:
         assert list(csv.DictReader(arquivo)) == []
 
