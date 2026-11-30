@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Banco Ágil · Chat no terminal",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "banco_agil",
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "justMyCode": true
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+[project]
+name = "banco-agil"
+version = "0.1.0"
+description = "Simulação de atendimento bancário em LangGraph"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["langgraph>=1.0,<2"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
