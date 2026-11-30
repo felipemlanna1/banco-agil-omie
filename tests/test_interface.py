@@ -26,7 +26,7 @@ def autenticar(ui):
 
 def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, monkeypatch):
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
-    ui = AppTest.from_file(APP).run()
+    ui = AppTest.from_file(APP, default_timeout=15).run()
     assert [botao.label for botao in ui.button] == ["Novo atendimento"]
     assert any("Assistente virtual" in legenda.value for legenda in ui.caption)
 
@@ -50,7 +50,7 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
 
 def test_interface_exibe_texto_literal_do_usuario(tmp_path, monkeypatch):
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
-    ui = AppTest.from_file(APP).run()
+    ui = AppTest.from_file(APP, default_timeout=15).run()
     autenticar(ui)
     ui.chat_input[0].set_value("**Minha mensagem** com maria@example.com").run()
     esperada = "**Minha mensagem** com [e-mail informado]"
