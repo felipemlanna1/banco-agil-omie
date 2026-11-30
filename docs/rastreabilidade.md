@@ -1,10 +1,10 @@
 # Rastreabilidade da entrega
 
-A versão de comportamento usada nas evidências é `fd62a2b5a37514bdffb8848b91520afca84ff2f2`. A publicação pública foi autorizada e o mesmo SHA foi clonado sem credenciais. Commits posteriores refinam a documentação e a validação de cada entrega no GitHub.
+A versão usada no pacote de 24 evidências é [v0.1.2](https://github.com/felipemlanna1/banco-agil-omie/releases/tag/v0.1.2), commit `7b4ef452910ffe7d3242134b22d1a1e35b0853a2`. A publicação foi autorizada e a versão foi clonada sem credenciais. Compare a tag com a revisão aberta antes de atribuir uma gravação a uma versão mais nova.
 
 ## Como trabalhei
 
-O Código do Banco Ágil foi desenvolvido em uma cópia isolada com agentes Codex, em paralelo por fluxo, persistência e interface. Registrei o backlog em 32 cartões. Usei o cartão adicional **OMIE-33** para auditar o produto integrado em um único SHA, com leitura, registro da implementação, QA e revisão no Pipeline Studio. Cada cartão histórico mantém seu próprio estado de execução. Os IDs abaixo cruzam o trabalho de produto com a matriz de aceite.
+Desenvolvi o código do Banco Ágil em uma cópia isolada com agentes Codex, em paralelo por fluxo, persistência e interface. Registrei o backlog em 32 cartões. Usei **OMIE-33** para auditar a primeira versão integrada no Pipeline Studio e **OMIE-34** para auditar o commit que corrigiu os dois comportamentos encontrados pelo QA. Cada cartão histórico mantém seu próprio estado de execução. Os IDs abaixo cruzam o trabalho de produto com a matriz de aceite.
 
 | Decisão | Alternativas consideradas | Por que optei por ela |
 | --- | --- | --- |
