@@ -5,22 +5,32 @@ from enum import StrEnum
 from pathlib import Path
 import re
 from typing import Literal, NotRequired, Protocol, TypedDict, cast
-from unicodedata import combining, normalize
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from banco_agil.integracoes import (
     CotacaoIndisponivel,
+    Intencao as IntencaoLocal,
     consultar_cotacao,
     extrair_moeda,
     identificar_intencao,
+    interpretar_localmente,
+    moedas_na_mensagem,
+)
+from banco_agil.linguagem import (
+    CORRIGIR_CPF,
+    SAUDACAO,
+    VOLTAR_OPCOES,
+    dependentes_na_entrevista,
+    emprego_na_entrevista,
+    texto_simples,
+    valor_na_etapa,
 )
 from banco_agil.negocio import (
     BancoCsv,
     DadosIndisponiveis,
     calcular_score,
-    ler_dinheiro,
     normalizar_cpf,
     normalizar_nascimento,
 )
@@ -60,6 +70,8 @@ class Sessao(TypedDict, total=False):
     emprego: str
     despesas: Decimal
     dependentes: int
+    opcoes_pendentes: tuple[str, ...]
+    moeda_mencionada: str | None
 
 
 Destino = Literal["fim", "triagem", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado"]
@@ -133,6 +145,16 @@ PEDIDO_DE_SAIDA = re.compile(
     r"(?:,? (?:por favor|obrigad[oa]))?"
 )
 ETAPAS_CREDITO = frozenset({Etapa.VALOR, Etapa.CONVITE, Etapa.REANALISE})
+ACOES_CLIENTE = {
+    "consultar_limite": "consultar seu limite",
+    "solicitar_aumento": "pedir um aumento de limite",
+    "cambio": "ver a cotação de uma moeda",
+}
+ESCOLHAS = {
+    "1": 0, "opcao 1": 0, "primeira": 0, "a primeira": 0, "primeira opcao": 0,
+    "2": 1, "opcao 2": 1, "segunda": 1, "a segunda": 1, "segunda opcao": 1,
+    "3": 2, "opcao 3": 2, "terceira": 2, "a terceira": 2, "terceira opcao": 2,
+}
 PERGUNTAS_ENTREVISTA = {
     Etapa.RENDA: "Qual é sua renda mensal em reais?",
     Etapa.EMPREGO: "Qual é o seu tipo de emprego: formal, autônomo ou desempregado?",
@@ -143,26 +165,25 @@ PERGUNTAS_ENTREVISTA = {
 PASTA_DADOS = Path(__file__).resolve().parents[1] / ".dados"
 
 
-def texto_simples(mensagem: str) -> str:
-    caracteres = (char for char in normalize("NFKD", mensagem.casefold()) if not combining(char))
-    texto = "".join(caracteres).strip().rstrip(".!?").strip()
-    return " ".join(texto.split())
-
-
-def resposta_sim_nao(mensagem: str) -> bool | None:
+def resposta_sim_nao(mensagem: str, etapa: Etapa) -> bool | None:
     texto = texto_simples(mensagem)
-    if texto in {"sim", "aceito", "quero", "claro", "sim, por favor", "sim, quero", "tenho", "sim, tenho"}:
+    if texto in {"sim", "aceito", "quero", "claro", "sim, por favor", "sim, quero",
+                 "sim, podemos seguir", "pode continuar"}:
         return True
-    if texto in {"nao", "nao quero", "prefiro nao", "nao, obrigado", "nao, obrigada", "sem dividas", "nao tenho"}:
+    if (etapa, texto) in {(Etapa.CONVITE, "pode fazer a entrevista"), (Etapa.REANALISE, "pode reanalisar")}:
+        return True
+    if texto in {"nao", "nao quero", "prefiro nao", "nao, obrigado", "nao, obrigada",
+                 "prefiro deixar para depois", "vamos deixar para depois", "dessa vez nao"}:
         return False
     return None
 
 
 def resposta_sobre_dividas(mensagem: str) -> bool | None:
     texto = texto_simples(mensagem)
-    if texto in {"sim", "tenho", "sim, tenho", "tenho dividas", "tenho dividas ativas"}:
+    if texto in {"sim", "tenho", "sim, tenho", "tenho dividas", "tenho dividas ativas", "tenho uma divida"}:
         return True
-    if texto in {"nao", "nao tenho", "nao, nao tenho", "nao tenho dividas", "nao tenho dividas ativas", "sem dividas"}:
+    if texto in {"nao", "nao tenho", "nao, nao tenho", "nao tenho dividas", "nao tenho dividas ativas", "sem dividas",
+                 "estou sem dividas", "nao tenho nenhuma divida"}:
         return False
     return None
 
@@ -187,9 +208,10 @@ def rotear_turno(estado: EstadoTurno) -> Destino:
     etapa = sessao.get("etapa", Etapa.CPF)
     if estado["fase"] == Fase.ENCERRADO or etapa == Etapa.ENCERRADO:
         return "ja_encerrado"
-    if PEDIDO_DE_SAIDA.fullmatch(texto_simples(estado["mensagem"])):
+    texto = texto_simples(estado["mensagem"])
+    if PEDIDO_DE_SAIDA.fullmatch(texto):
         return "encerrar"
-    if not sessao.get("cpf"):
+    if not sessao.get("cpf") or VOLTAR_OPCOES.fullmatch(texto):
         return "triagem"
     if etapa in ETAPAS_CREDITO:
         return "credito"
@@ -208,24 +230,55 @@ def responder_conversa_encerrada(_estado: EstadoTurno) -> Atualizacao:
     return avancar(Fase.ENCERRADO, {"etapa": Etapa.ENCERRADO}, "Este atendimento já terminou. Inicie uma nova conversa.")
 
 
+def intencao_no_contexto(mensagem: str, texto: str, sessao: Sessao, classificar: Callable[[str], Intencao]) -> Intencao:
+    pendentes = sessao.get("opcoes_pendentes", ())
+    indice = ESCOLHAS.get(texto)
+    if not pendentes:
+        return classificar(mensagem)
+    if indice is None:
+        return interpretar_localmente(mensagem) or IntencaoLocal("desconhecida")
+    if indice < len(pendentes):
+        acao = pendentes[indice]
+        return IntencaoLocal(acao, sessao.get("moeda_mencionada") if acao == "cambio" else None)
+    return IntencaoLocal("esclarecer", sessao.get("moeda_mencionada"), pendentes)
+
+
 def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atualizacao:
     mensagem = estado["mensagem"].strip()
+    texto = texto_simples(mensagem)
     sessao = estado["contexto"]
     ferramentas = runtime.context
 
     if sessao.get("cpf"):
+        livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
+        if VOLTAR_OPCOES.fullmatch(texto):
+            return avancar(Fase.TRIAGEM, livre, f"Claro, podemos mudar de assunto. {MAIS_OPCOES}")
         if not mensagem:
             return avancar(Fase.TRIAGEM, sessao, MAIS_OPCOES)
-        intencao = ferramentas.classificar(mensagem)
+        if SAUDACAO.fullmatch(texto) or texto in {"obrigado", "obrigada", "valeu"}:
+            return avancar(Fase.TRIAGEM, sessao, "Estou por aqui. Como posso ajudar?")
+        intencao = intencao_no_contexto(mensagem, texto, sessao, ferramentas.classificar)
+        pendentes = sessao.get("opcoes_pendentes", ())
+        if intencao.acao == "esclarecer" or (intencao.acao == "desconhecida" and pendentes):
+            opcoes = getattr(intencao, "opcoes", ()) or pendentes
+            if not opcoes:
+                return avancar(Fase.TRIAGEM, livre, f"Posso ajudar com a sua conta. {MAIS_OPCOES}")
+            escolhas = " ou ".join(f"{i}) {ACOES_CLIENTE[acao]}" for i, acao in enumerate(opcoes, 1))
+            moeda = intencao.moeda or sessao.get("moeda_mencionada")
+            return avancar(Fase.TRIAGEM, {**livre, "opcoes_pendentes": opcoes, "moeda_mencionada": moeda},
+                           f"Por onde você quer começar? {escolhas}.")
         if intencao.acao in {"consultar_limite", "solicitar_aumento"}:
-            return {"destino": "credito", "acao": intencao.acao}
+            return {"destino": "credito", "acao": intencao.acao, "contexto": livre}
         if intencao.acao == "cambio":
-            return {"destino": "cambio", "acao": intencao.acao, "moeda": intencao.moeda}
+            return {"destino": "cambio", "acao": intencao.acao, "moeda": intencao.moeda, "contexto": livre}
         return avancar(Fase.TRIAGEM, sessao, f"Ainda não identifiquei o que você precisa. {MAIS_OPCOES}")
 
     if sessao.get("etapa") == Etapa.NASCIMENTO and sessao.get("cpf_candidato"):
+        if CORRIGIR_CPF.fullmatch(texto):
+            return avancar(Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": sessao.get("falhas", 0)},
+                           "Claro. Informe o CPF correto para eu conferir os dados.")
         try:
-            nascimento = normalizar_nascimento(mensagem)
+            nascimento = normalizar_nascimento(re.sub(r"^(?:eu nasci em|minha data de nascimento e|nasci em) ", "", texto))
         except ValueError:
             return avancar(Fase.TRIAGEM, sessao, f"Essa data não parece válida. {PERGUNTA_NASCIMENTO}")
         cpf = sessao["cpf_candidato"]
@@ -246,10 +299,10 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             f"Não consegui confirmar os dados informados. Você tem mais {restante}. Informe seu CPF para tentar novamente.",
         )
 
-    if not mensagem:
+    if not mensagem or SAUDACAO.fullmatch(texto):
         return avancar(Fase.TRIAGEM, sessao, "Olá! Você está no Banco Ágil. Informe seu CPF para começar. Pode digitar 'sair' a qualquer momento.")
     try:
-        cpf = normalizar_cpf(mensagem)
+        cpf = normalizar_cpf(re.sub(r"^(?:meu cpf e|cpf)[: ]+", "", texto))
     except ValueError:
         return avancar(Fase.TRIAGEM, sessao, "Estamos na triagem. Informe um CPF com 11 dígitos para começar.")
     return avancar(Fase.TRIAGEM, {**sessao, "etapa": Etapa.NASCIMENTO, "cpf_candidato": cpf}, PERGUNTA_NASCIMENTO)
@@ -280,13 +333,13 @@ def responder_credito(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
 
     if etapa == Etapa.VALOR:
         try:
-            valor = ler_dinheiro(mensagem)
+            valor = valor_na_etapa(mensagem, "valor")
         except ValueError:
             return avancar(Fase.CREDITO, sessao, f"Não consegui interpretar o valor. {PERGUNTA_VALOR}")
         return registrar_pedido(estado, banco, valor)
 
     if etapa in {Etapa.CONVITE, Etapa.REANALISE}:
-        escolha = resposta_sim_nao(mensagem)
+        escolha = resposta_sim_nao(mensagem, etapa)
         if escolha is None:
             return avancar(Fase.CREDITO, sessao, "Responda sim para continuar ou não para voltar às opções.")
         if not escolha:
@@ -314,21 +367,16 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
 
     try:
         if etapa == Etapa.RENDA:
-            sessao["renda"] = ler_dinheiro(mensagem)
+            sessao["renda"] = valor_na_etapa(mensagem, "renda")
             proxima = Etapa.EMPREGO
         elif etapa == Etapa.EMPREGO:
-            emprego = texto_simples(mensagem)
-            if emprego not in {"formal", "autonomo", "desempregado"}:
-                raise ValueError("Emprego inválido")
-            sessao["emprego"] = "autônomo" if emprego == "autonomo" else emprego
+            sessao["emprego"] = emprego_na_entrevista(mensagem)
             proxima = Etapa.DESPESAS
         elif etapa == Etapa.DESPESAS:
-            sessao["despesas"] = ler_dinheiro(mensagem)
+            sessao["despesas"] = valor_na_etapa(mensagem, "despesas")
             proxima = Etapa.DEPENDENTES
         elif etapa == Etapa.DEPENDENTES:
-            if not mensagem.isascii() or not mensagem.isdecimal() or len(mensagem) > 3:
-                raise ValueError("Dependentes inválidos")
-            sessao["dependentes"] = int(mensagem)
+            sessao["dependentes"] = dependentes_na_entrevista(mensagem)
             proxima = Etapa.DIVIDAS
         else:
             tem_dividas = resposta_sobre_dividas(mensagem)
@@ -355,6 +403,9 @@ def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atua
     moeda = estado.get("moeda") if estado.get("acao") == "cambio" else extrair_moeda(estado["mensagem"])
     espera_moeda = Sessao(cpf=sessao["cpf"], etapa=Etapa.MOEDA)
     if moeda is None:
+        alternativas = moedas_na_mensagem(estado["mensagem"])
+        if len(alternativas) > 1:
+            return avancar(Fase.CAMBIO, espera_moeda, f"Você mencionou {', '.join(sorted(alternativas))}. Qual moeda prefere consultar?")
         return avancar(Fase.CAMBIO, espera_moeda, PERGUNTA_MOEDA)
     try:
         cotacao = runtime.context.cotar(moeda)
