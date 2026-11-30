@@ -220,6 +220,9 @@ def main() -> None:
             oferecer_reinicio(em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente)
             comando = escolher_comando(pode_voltar=autenticado and not assunto_livre)
         st.divider()
+        if len(st.session_state.historico) > 1:
+            origem = "IA local" if turno.get("origem_resposta") == "ia_local" else "regras do atendimento"
+            st.caption(f"Última resposta · {origem}")
         st.caption("Demonstração. O CPF e a data de nascimento aparecem mascarados no histórico.")
 
     mensagem = comando or entrada or atalho or pergunta
