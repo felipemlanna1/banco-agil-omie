@@ -18,7 +18,40 @@ VOLTAR_OPCOES = re.compile(
     r"(?:,? por favor)?"
 )
 CORRIGIR_CPF = re.compile(r"(?:quero |preciso )?(?:corrigir|trocar) (?:o |meu )?cpf")
-SAUDACAO = re.compile(r"(?:oi|ola|bom dia|boa tarde|boa noite)(?:[!,]? tudo bem)?")
+SAUDACAO = re.compile(
+    r"(?:(?:oi|ola|bom dia|boa tarde|boa noite)(?:[!,]? (?:tudo (?:bem|bom)|como vai))?|tudo (?:bem|bom)|como vai)"
+)
+_SAUDACAO_INICIAL = re.compile(
+    r"^(?:oi|ola|bom dia|boa tarde|boa noite)(?:[,!]?(?: tudo (?:bem|bom)| como vai))?[,.!?]* "
+)
+_MOTIVO_DOS_DADOS = re.compile(
+    r"^(?:(?:voce pode )?me (?:explica|explicar|diz|dizer) )?"
+    r"(?:por que|porque|para que|pra que|qual o motivo|qual a finalidade)\b"
+)
+_SERVICOS_PUBLICOS = re.compile(
+    r"\b(?:quais(?: sao)? (?:os |seus |as )?(?:servicos|opcoes)|"
+    r"(?:o )?que (?:voce|voces|o banco(?: agil)?) (?:pode(?:m)? fazer|faz(?:em)?|oferece(?:m)?))\b"
+)
+_PERGUNTA_DE_DEMO = re.compile(
+    r"\b(?:como(?: e que)? funciona (?:a |essa |esta )?demo(?:nstracao)?|"
+    r"(?:onde (?:estao|encontro|vejo|consigo)|quais (?:sao|seriam)) (?:os )?dados (?:ficticios|de teste)|"
+    r"(?:posso|devo|preciso) usar (?:meus )?dados (?:reais|ficticios|de teste)|"
+    r"(?:isso|esta|essa) e (?:uma )?demo(?:nstracao)?)\b"
+)
+_PERGUNTA_DE_ACESSO = re.compile(
+    r"\bcomo (?:faco (?:para |pra ))?(?:me identifico|me identificar|entro|entrar|autenticar)\b"
+)
+_PERGUNTA_DE_AJUDA = re.compile(
+    r"(?:como (?:isso funciona|funciona(?: (?:o banco agil|o atendimento))?|comeco|comecar)|"
+    r"quem (?:e voce|voce e)|por onde comeco|pode me ajudar|preciso de ajuda)"
+)
+PEDIDO_DE_ATENDIMENTO = re.compile(
+    r"\b(?:quero|queria|preciso|gostaria|posso|pode|podem|da (?:para|pra)|"
+    r"quanto|qual|como|ver|consultar|aumentar)\b.*"
+    r"\b(?:limite|cartao|credito|cotacao|cambio|dolar|euro|saldo|minha conta)\b|"
+    r"^(?:limite|credito|cambio|dolar|euro|cotacao(?: (?:do|da|de) .+)?|"
+    r"quero (?:me identificar|me autenticar|entrar)|(?:seguir|continuar) com o atendimento)$"
+)
 _PREFIXOS_VALOR = {
     "valor": r"(?:quero|queria|gostaria de|prefiro|meu novo limite seria) ",
     "renda": r"(?:(?:eu )?ganho|recebo|minha renda (?:mensal )?e) ",
@@ -33,6 +66,42 @@ _EMPREGOS = {
     "sem emprego": "desempregado", "estou sem trabalho": "desempregado",
 }
 _CONTAGEM_POR_EXTENSO = {"nenhum": "0", "zero": "0", "um": "1", "dois": "2", "tres": "3"}
+
+
+def sem_saudacao_inicial(texto: str) -> str:
+    return _SAUDACAO_INICIAL.sub("", texto)
+
+
+def resposta_publica(texto: str) -> str | None:
+    """Responde somente sobre o atendimento, sem interpretar a operação da conta."""
+    if not texto:
+        return "Olá! Sou o assistente virtual do Banco Ágil. Como posso ajudar?"
+    if SAUDACAO.fullmatch(texto):
+        if "tudo" in texto or "como vai" in texto:
+            return "Olá! Tudo bem por aqui, obrigado por perguntar. Como posso ajudar?"
+        saudacao = "Olá" if texto in {"oi", "ola"} else texto.capitalize()
+        return f"{saudacao}! Como posso ajudar?"
+    if texto in {"obrigado", "obrigada", "valeu"}:
+        return "Por nada! Se tiver outra dúvida, estou por aqui."
+    texto = sem_saudacao_inicial(texto)
+    if _MOTIVO_DOS_DADOS.search(texto):
+        if "nascimento" in texto:
+            return "Uso a data de nascimento junto com o CPF para confirmar que os dois dados correspondem ao mesmo cadastro."
+        if "cpf" in texto:
+            return "O CPF identifica o cadastro. Eu confiro o CPF junto com a data de nascimento antes de acessar os serviços."
+    if _SERVICOS_PUBLICOS.search(texto):
+        return "Você pode consultar seu limite, pedir um aumento de limite ou consultar a cotação de uma moeda."
+    if texto in {"o que e limite", "o que e limite de credito", "o que e o limite de credito"}:
+        return "Limite de crédito é o valor máximo que você pode usar no crédito da sua conta."
+    if texto in {"o que e cotacao", "o que e uma cotacao", "o que e cotacao de moeda"}:
+        return "A cotação mostra quanto uma moeda vale em relação a outra, como o dólar em reais."
+    if _PERGUNTA_DE_DEMO.search(texto):
+        return "Esta é uma demonstração com dados fictícios. Use somente os dados de teste fornecidos para a demonstração."
+    if _PERGUNTA_DE_ACESSO.search(texto):
+        return "Para se identificar, envie seu CPF primeiro. Em seguida, eu peço sua data de nascimento para conferir os dois dados juntos."
+    if _PERGUNTA_DE_AJUDA.fullmatch(texto):
+        return "Sou o assistente virtual do Banco Ágil. Posso explicar os serviços ou ajudar você a usar um deles. O que você gostaria de fazer?"
+    return None
 
 
 def valor_na_etapa(mensagem: str, etapa: str) -> Decimal:

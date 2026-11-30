@@ -21,10 +21,13 @@ from banco_agil.integracoes import (
 )
 from banco_agil.linguagem import (
     CORRIGIR_CPF,
+    PEDIDO_DE_ATENDIMENTO,
     SAUDACAO,
     VOLTAR_OPCOES,
     dependentes_na_entrevista,
     emprego_na_entrevista,
+    resposta_publica,
+    sem_saudacao_inicial,
     texto_simples,
     valor_na_etapa,
 )
@@ -298,6 +301,10 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             return {"destino": "cambio", "acao": intencao.acao, "moeda": intencao.moeda, "contexto": livre}
         return avancar(Fase.TRIAGEM, sessao, "Ainda não identifiquei o que você precisa. Como posso ajudar? Você pode dizer, por exemplo, ‘quero saber meu limite’.")
 
+    if resposta := resposta_publica(texto):
+        return avancar(Fase.TRIAGEM, sessao, resposta)
+
+    texto = sem_saudacao_inicial(texto)
     if sessao.get("etapa") == Etapa.NASCIMENTO and sessao.get("cpf_candidato"):
         if CORRIGIR_CPF.fullmatch(texto):
             return avancar(Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": sessao.get("falhas", 0)},
@@ -324,12 +331,17 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             f"Não consegui confirmar os dados informados. Você tem mais {restante}. Informe seu CPF para tentar novamente.",
         )
 
-    if not mensagem or SAUDACAO.fullmatch(texto):
-        return avancar(Fase.TRIAGEM, sessao, "Olá! Você está no Banco Ágil. Informe seu CPF para começar. Pode digitar 'sair' a qualquer momento.")
+    dado = re.sub(r"^(?:meu )?cpf(?: e)?[: ]+", "", texto)
     try:
-        cpf = normalizar_cpf(re.sub(r"^(?:meu cpf e|cpf)[: ]+", "", texto))
+        cpf = normalizar_cpf(dado)
     except ValueError:
-        return avancar(Fase.TRIAGEM, sessao, "Estamos na triagem. Informe um CPF com 11 dígitos para começar.")
+        if dado != texto or re.fullmatch(r"[0-9. -]+", dado):
+            resposta = "O CPF deve ter 11 dígitos. Pode conferir o número e enviar de novo?"
+        elif PEDIDO_DE_ATENDIMENTO.search(texto):
+            resposta = "Para seguir com o atendimento, preciso confirmar sua identidade. Pode me informar seu CPF?"
+        else:
+            resposta = "Posso responder perguntas sobre os serviços do Banco Ágil. O que você gostaria de saber ou fazer?"
+        return avancar(Fase.TRIAGEM, sessao, resposta)
     return avancar(Fase.TRIAGEM, {**sessao, "etapa": Etapa.NASCIMENTO, "cpf_candidato": cpf}, PERGUNTA_NASCIMENTO)
 
 

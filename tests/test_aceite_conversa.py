@@ -24,6 +24,82 @@ class BancoProtegido:
         pytest.fail("O turno tentou acessar a base indevidamente.")
 
 
+@pytest.mark.parametrize(("mensagem", "fragmento"), [
+    ("", "Como posso ajudar?"),
+    ("Oi, tudo bem?", "Tudo bem por aqui"),
+    ("Bom dia!", "Bom dia!"),
+    ("Quais serviços o Banco Ágil oferece?", "consultar a cotação"),
+    ("Como funciona a demonstração?", "dados fictícios"),
+    ("Por que vocês pedem CPF?", "O CPF identifica o cadastro"),
+    ("O que é limite de crédito?", "valor máximo"),
+    ("O que é uma cotação?", "quanto uma moeda vale"),
+    ("Como eu posso fazer esse atendimento?", "O que você gostaria de saber ou fazer?"),
+])
+def test_abertura_publica_responde_ao_turno_sem_usar_ferramentas(mensagem, fragmento):
+    turno = processar_turno(
+        mensagem=mensagem,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+
+    assert turno["fase"] == Fase.TRIAGEM
+    assert turno["contexto"] == {"etapa": Etapa.CPF}
+    assert fragmento in turno["resposta"]
+    assert "Pode me informar seu CPF?" not in turno["resposta"]
+
+
+@pytest.mark.parametrize("pedido", [
+    "Oi, tudo bem? Quero consultar meu limite.",
+    "Dá para consultar a cotação do euro agora?",
+    "Pode me ajudar com meu limite?",
+    "Na demonstração, quero ver meu limite.",
+])
+def test_pedido_de_atendimento_publico_solicita_identificacao_sem_classificar(pedido):
+    turno = processar_turno(
+        mensagem=pedido,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert turno["fase"] == Fase.TRIAGEM
+    assert turno["contexto"] == {"etapa": Etapa.CPF}
+    assert "Pode me informar seu CPF?" in turno["resposta"]
+
+
+def test_explicar_data_de_nascimento_preserva_cpf_candidato_sem_autenticar():
+    contexto = {"etapa": Etapa.NASCIMENTO, "cpf_candidato": CPF, "falhas": 1}
+    turno = processar_turno(
+        mensagem="Por que vocês pedem minha data de nascimento?",
+        contexto=contexto,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+
+    assert turno["contexto"] == contexto
+    assert "correspondem ao mesmo cadastro" in turno["resposta"]
+
+
+def test_coleta_entende_credenciais_em_frases_com_saudacao():
+    tentativas = []
+
+    class BancoObservado(BancoProtegido):
+        def autenticar(self, cpf, data):
+            tentativas.append((cpf, data))
+            return True
+
+    banco = BancoObservado()
+    cpf = processar_turno(
+        mensagem="Olá, meu CPF: 012.345.678-99.",
+        banco=banco, classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert cpf["contexto"] == {"etapa": Etapa.NASCIMENTO, "cpf_candidato": CPF}
+    assert tentativas == []
+
+    nascimento = processar_turno(
+        mensagem="Oi, eu nasci em 20/05/1990.",
+        contexto=cpf["contexto"],
+        banco=banco, classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert nascimento["contexto"] == {"etapa": Etapa.ASSUNTO, "cpf": CPF}
+    assert tentativas == [(CPF, "1990-05-20")]
+
+
 def test_mensagem_acima_do_limite_preserva_a_etapa():
     fase, contexto = ESTADOS[1]
     turno = processar_turno(

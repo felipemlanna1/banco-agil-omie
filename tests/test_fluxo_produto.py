@@ -83,7 +83,9 @@ def test_triagem_so_identifica_assunto_apos_confirmar_identidade(banco: BancoCsv
         banco, ["aumentar limite", "cotação do dólar", CPF_DEMO, NASCIMENTO_DEMO, "consultar limite"],
         classificador=registrar,
     )
-    assert "CPF" in turnos[0]["resposta"]
+    assert "Como posso ajudar?" in turnos[0]["resposta"]
+    assert "CPF" not in turnos[0]["resposta"]
+    assert "Pode me informar seu CPF?" in turnos[1]["resposta"]
     assert "nascimento" in turnos[3]["resposta"]
     assert "Dados confirmados" in turnos[4]["resposta"]
     assert turnos[4]["contexto"]["cpf"] == CPF_DEMO
