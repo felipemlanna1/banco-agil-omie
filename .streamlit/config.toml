@@ -4,3 +4,9 @@ primaryColor = "#087560"
 backgroundColor = "#F7FAF8"
 secondaryBackgroundColor = "#E8F2ED"
 textColor = "#122C27"
+
+[server]
+address = "127.0.0.1"
+
+[browser]
+gatherUsageStats = false
