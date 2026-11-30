@@ -80,3 +80,5 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Chaves opcionais.** Use `AWESOMEAPI_KEY` para autenticar sua conta de câmbio e `GEMINI_API_KEY` para habilitar a interpretação opcional. `GEMINI_MODEL` permite selecionar o modelo. A demonstração local pode ser feita sem essas chaves. O câmbio precisa de acesso à internet.
 
 O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisões em primeira pessoa. O [roteiro de evidências](.claude/skills/pipeline/EVIDENCIA-POR-CRITERIO.md) descreve os requisitos que orientaram a revisão.
+
+A [rastreabilidade da entrega](docs/rastreabilidade.md) relaciona as microtarefas aos critérios e explica como as versões são verificadas no GitHub.
