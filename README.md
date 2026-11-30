@@ -1,30 +1,82 @@
 # Banco Ágil
 
-Simulação de atendimento bancário para o desafio técnico da Omie. A primeira etapa entrega um grafo executável de triagem e encerramento, um chat no terminal e três bases CSV com dados fictícios.
+## Visão geral
 
-## Executar
+Simulação de atendimento bancário para o desafio técnico da Omie. O cliente entra com um CPF e uma data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
 
-Na raiz do projeto, com o `uv` instalado, execute:
+## Arquitetura
+
+```mermaid
+flowchart LR
+    UI["Streamlit ou terminal"] --> T["Triagem"]
+    T --> C["Crédito"]
+    T --> X["Câmbio"]
+    C --> E["Entrevista"]
+    E --> C
+    T --> F["Encerramento"]
+    C --> F
+    E --> F
+    X --> F
+    T -. "Consulta" .-> CSV[("CSV")]
+    C -. "Consulta e gravação" .-> CSV
+    E -. "Atualização do score" .-> CSV
+    X -. "Cotação ao vivo" .-> API["AwesomeAPI"]
+```
+
+O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados necessários ao próximo turno. A interface envia uma mensagem por vez e guarda o estado retornado. A primeira execução cria cópias de trabalho dos CSVs em `.dados/`. Cada execução reutiliza os arquivos existentes.
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| [app.py](app.py) | Renderiza a conversa e reinicia a sessão no Streamlit. |
+| [banco_agil/fluxo.py](banco_agil/fluxo.py) | Define o estado, o roteamento e as ações de cada papel. |
+| [banco_agil/negocio.py](banco_agil/negocio.py) | Consulta clientes e faixas de score, registra pedidos e atualiza o score. |
+| [banco_agil/integracoes.py](banco_agil/integracoes.py) | Consulta a AwesomeAPI e oferece interpretação opcional de intenção pelo Gemini. |
+| [banco_agil/dados.py](banco_agil/dados.py) | Cria as cópias dos arquivos fictícios, preservando os dados de trabalho. |
+| [tests/](tests/) | Verifica as regras de negócio, o grafo, os CSVs e as integrações. |
+
+## Funcionalidades implementadas
+
+- A triagem valida CPF e nascimento juntos. Encerra após três pares válidos que não correspondem ao cadastro.
+- O crédito consulta o limite vigente, registra cada solicitação em CSV e decide com base na faixa do score. Quando o aumento é recusado, oferece a entrevista e aguarda consentimento.
+- A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
+- O câmbio consulta uma moeda suportada via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
+- O pedido de encerramento pode ser feito durante qualquer etapa. Entradas inválidas, arquivos indisponíveis e falhas de API recebem orientações para continuar ou tentar novamente.
+
+## Desafios enfrentados e soluções
+
+O pedido precisa permanecer rastreável quando uma gravação falha. A lógica grava primeiro o registro pendente, atualiza o status no mesmo registro e reutiliza o pendente quando o fluxo é retomado. O limite vigente considera o histórico de pedidos aprovados.
+
+O texto livre precisa virar uma intenção antes de disparar uma ação. O roteador interpreta localmente os casos conhecidos. Se configurado, o Gemini classifica somente a mensagem de triagem e devolve opções restritas. CPF, nascimento, respostas financeiras, cálculo de score e decisão de crédito ficam no fluxo determinístico.
+
+A cotação externa pode falhar durante a demonstração. O cliente recebe uma orientação para repetir a consulta. Os testes simulam respostas válidas e erros, e a demonstração ao vivo depende da rede e da disponibilidade do provedor.
+
+## Escolhas técnicas e justificativas
+
+| Decisão | Alternativas consideradas | Por que escolhi |
+| --- | --- | --- |
+| LangGraph com estado explícito | Cadeia de condicionais no terminal ou roteamento integral por modelo | Consigo revisar a transição de cada papel e reproduzir o resultado com a mesma entrada. |
+| CSV com cópia local e gravação atômica | SQLite ou mutação direta dos arquivos de exemplo | O enunciado exige CSV e um avaliador consegue inspecionar e reiniciar um cenário a partir dos dados originais. |
+| Streamlit com o mesmo grafo do terminal | React com API dedicada ou interface exclusiva de terminal | Consigo entregar o chat visual pedido e depurar pelo terminal sem manter duas implementações do fluxo. |
+| Decisões de negócio em Python | Decisão pelo modelo ou motor de regras externo | Posso mostrar a regra exata na entrevista e testar valores limítrofes sem credenciais. |
+
+Se as regras de crédito mudarem, ajuste a tabela de faixas em [dados_exemplo](dados_exemplo/) para novas instalações ou o CSV de trabalho para uma instalação existente. Para trocar o provedor de câmbio ou a interpretação de intenção, o ponto de alteração é [integracoes.py](banco_agil/integracoes.py). Em uma implantação com múltiplos processos escrevendo ao mesmo tempo, reavalie a persistência e a coordenação entre eles.
+
+## Tutorial de execução e testes
+
+Instale Python 3.12 e [uv](https://docs.astral.sh/uv/getting-started/installation/). Na raiz do projeto, execute:
 
 ```bash
 uv sync --locked
-uv run --locked python -m banco_agil
+uv run --locked streamlit run app.py
 uv run --locked pytest -q
 ```
 
-No chat, digite `quero consultar meu limite` e depois `quero encerrar`. A primeira mensagem permanece na triagem. A segunda encerra a conversa. A primeira execução cria as cópias dos CSVs na pasta `.dados/` e as execuções seguintes preservam essas cópias.
+Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_agil`. No Cursor ou no VS Code, execute **Banco Ágil · Chat no terminal** em **Run and Debug** e marque um breakpoint em `rotear_turno`.
 
-**Escopo da etapa.** CPF e nascimento ainda não são solicitados. Autenticação, consulta de limite, entrevista, câmbio, provedor de IA e interface Streamlit entram nos próximos blocos do desafio. O exemplo atual roda localmente sem credenciais.
+- **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
+- **Câmbio.** Em uma nova conversa, autentique-se e digite `cotação do dólar`. O valor exibido depende da hora da consulta.
+- **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
+- **Dados.** Use `BANCO_AGIL_DADOS_DIR` para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível.
+- **Chaves opcionais.** Use `AWESOMEAPI_KEY` para autenticar sua conta de câmbio e `GEMINI_API_KEY` para habilitar a interpretação opcional. `GEMINI_MODEL` permite selecionar o modelo. A demonstração local pode ser feita sem essas chaves. O câmbio precisa de acesso à internet.
 
-## Onde acompanhar na IDE
-
-| Arquivo ou pasta | Responsabilidade |
-| --- | --- |
-| [`docs/etapa-01-base.md`](docs/etapa-01-base.md) | Minitarefas, diário de decisões em primeira pessoa e roteiro de depuração. |
-| [`banco_agil/__main__.py`](banco_agil/__main__.py) | Prepara os CSVs, recebe as mensagens do terminal e mantém a fase entre turnos. |
-| [`banco_agil/fluxo.py`](banco_agil/fluxo.py) | Declara o estado, escolhe e executa o nó de cada turno. |
-| [`banco_agil/dados.py`](banco_agil/dados.py) | Inicializa as cópias de trabalho dos CSVs. |
-| [`dados_exemplo/`](dados_exemplo/) | Clientes, faixas de score e cabeçalho do histórico. |
-| [`tests/`](tests/) | Exercita o grafo e a criação das cópias locais. |
-
-No Cursor, abra **Run and Debug** e execute **Banco Ágil · Chat no terminal**. Para observar o roteamento, marque um breakpoint em `rotear_turno`, em `banco_agil/fluxo.py`. Digite as mensagens no terminal integrado. O [diário da etapa](docs/etapa-01-base.md) explica quais variáveis olhar e por quê.
+O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisões em primeira pessoa. O [roteiro de evidências](.claude/skills/pipeline/EVIDENCIA-POR-CRITERIO.md) descreve os requisitos que orientaram a revisão.

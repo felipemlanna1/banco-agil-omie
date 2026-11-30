@@ -3,6 +3,7 @@ from pathlib import Path
 
 from banco_agil.dados import preparar_dados
 from banco_agil.fluxo import Fase, processar_turno
+from banco_agil.negocio import BancoCsv
 
 
 RAIZ_DO_PROJETO = Path(__file__).resolve().parents[1]
@@ -18,7 +19,8 @@ def main() -> int:
         print(f"Falha ao preparar os CSVs locais. {erro}", file=sys.stderr)
         return 1
 
-    turno = processar_turno(mensagem="")
+    banco = BancoCsv(RAIZ_DO_PROJETO / ".dados")
+    turno = processar_turno(mensagem="", banco=banco)
     print(f"Banco Ágil: {turno['resposta']}")
 
     while turno["fase"] != Fase.ENCERRADO:
@@ -28,7 +30,7 @@ def main() -> int:
             print()
             mensagem = "sair"
 
-        turno = processar_turno(mensagem=mensagem, fase=turno["fase"])
+        turno = processar_turno(mensagem=mensagem, fase=turno["fase"], contexto=turno["contexto"], banco=banco)
         print(f"Banco Ágil: {turno['resposta']}")
 
     return 0
