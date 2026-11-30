@@ -1,0 +1,299 @@
+:root {
+  --banco-marinho: #132d3b;
+  --banco-marinho-suave: #254658;
+  --banco-petroleo: #075d51;
+  --banco-menta: #d9f0e5;
+  --banco-superficie: #fff;
+  --banco-fundo: #f3f5f2;
+  --banco-neutro: #eef3f1;
+  --banco-suave: #40575c;
+  --banco-linha: #ccd9d4;
+  --banco-elevacao: 0 2px 5px #1c3d3210, 0 10px 23px #1c3d3214;
+}
+
+[data-testid="stAppViewContainer"] { background: var(--banco-fundo); }
+[data-testid="stHeader"] { display: none; }
+
+[data-testid="stMainBlockContainer"] {
+  max-width: 73rem;
+  padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 4vw, 3rem) 2rem;
+}
+
+.st-key-marca_banco {
+  min-height: 4.75rem;
+  padding: .75rem 1.5rem;
+  border-radius: 1rem;
+  background: linear-gradient(115deg, var(--banco-marinho), #1b3c49);
+  box-shadow: inset 0 1px #80b8ad48, 0 3px 6px #1a383326, 0 12px 24px #17382d19;
+  gap: .75rem;
+  flex-wrap: nowrap;
+}
+
+.st-key-marca_banco > [data-testid="stLayoutWrapper"]:has(> .st-key-identidade_banco) {
+  flex: 0 1 max-content;
+  width: max-content;
+  min-width: 0;
+}
+
+.st-key-identidade_banco {
+  gap: .65rem;
+  flex-wrap: nowrap;
+}
+
+.st-key-identidade_banco > [data-testid="stLayoutWrapper"] {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.st-key-simbolo_banco {
+  display: grid;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  background: var(--banco-menta);
+  color: var(--banco-petroleo);
+  border-radius: .65rem;
+}
+
+.st-key-simbolo_banco > [data-testid="stElementContainer"] {
+  display: grid;
+  width: 100% !important;
+  height: 100% !important;
+  place-items: center;
+}
+
+.st-key-simbolo_banco [data-testid="stMarkdownContainer"] { margin: 0; }
+
+.st-key-simbolo_banco p {
+  display: grid;
+  margin: 0;
+  place-items: center;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.st-key-marca_banco h1 {
+  padding: 0;
+  color: #fff;
+  font-size: clamp(1.12rem, 3.5vw, 1.5rem);
+  font-weight: 680;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.st-key-marca_banco [data-testid="stPopoverButton"] {
+  min-height: 2.75rem;
+  border: 1px solid #638187;
+  border-radius: .7rem;
+  color: #f4fbf7;
+  background: #203e49;
+}
+
+.st-key-marca_banco [data-testid="stPopoverButton"]:hover {
+  color: #fff;
+  background: #34525d;
+  border-color: #aac9c7;
+}
+
+.st-key-conversa_banco, .st-key-apoio_banco {
+  border: 1px solid var(--banco-linha);
+  border-radius: 1rem;
+  box-shadow: var(--banco-elevacao);
+  background: var(--banco-superficie);
+}
+
+.st-key-conversa_banco {
+  gap: 0;
+  overflow: hidden;
+}
+
+.st-key-cabecalho_banco {
+  gap: .375rem;
+  padding: 1rem clamp(1rem, 4vw, 1.5rem);
+  border-bottom: 1px solid var(--banco-linha);
+  background: #fbfdfc;
+  box-shadow: inset 0 1px #fff;
+}
+
+.st-key-cabecalho_banco h2, .st-key-apoio_banco h3 {
+  padding: 0;
+  letter-spacing: -.028em;
+  line-height: 1.2;
+}
+
+.st-key-cabecalho_banco h2 { font-size: 1.4rem; }
+.st-key-apoio_banco h3 { font-size: 1.05rem; }
+.st-key-cabecalho_banco [data-testid="stHeading"] [data-testid="stMarkdownContainer"],
+.st-key-apoio_banco [data-testid="stHeading"] [data-testid="stMarkdownContainer"] {
+  margin-bottom: 0;
+}
+.st-key-cabecalho_banco p, .st-key-apoio_banco [data-testid="stCaptionContainer"] p {
+  color: var(--banco-suave);
+  margin-bottom: 0;
+}
+.st-key-cabecalho_banco [data-testid="stCaptionContainer"],
+.st-key-apoio_banco [data-testid="stCaptionContainer"] {
+  margin-bottom: 0;
+  opacity: 1;
+}
+
+.st-key-historico_banco {
+  height: clamp(17rem, 46svh, 29rem) !important;
+  padding: 1rem clamp(.75rem, 3vw, 1.5rem);
+  scrollbar-color: #a0b6b1 transparent;
+}
+
+.st-key-historico_banco [data-testid="stChatMessage"] {
+  width: fit-content;
+  max-width: min(93%, 39rem);
+  padding: 0;
+  gap: .55rem;
+  background: transparent;
+}
+
+.st-key-historico_banco [data-testid="stChatMessageContent"] {
+  min-width: 0;
+  gap: .18rem;
+  padding: .65rem .85rem;
+  border-radius: .3rem .85rem .85rem;
+  background: var(--banco-neutro);
+  color: var(--banco-marinho);
+}
+
+.st-key-historico_banco [data-testid="stChatMessageContent"] p,
+.st-key-historico_banco [data-testid="stText"] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.st-key-historico_banco [data-testid="stCaptionContainer"] p {
+  color: var(--banco-petroleo);
+  font-size: .76rem;
+  font-weight: 650;
+  line-height: 1.45;
+  margin-bottom: 0;
+}
+
+.st-key-historico_banco [data-testid="stCaptionContainer"] { margin-bottom: 0; opacity: 1; }
+
+.st-key-historico_banco [data-testid="stChatMessageAvatarCustom"] {
+  width: 2rem;
+  height: 2rem;
+  border-radius: .6rem;
+  background: var(--banco-menta);
+  color: var(--banco-petroleo);
+}
+
+[class*="st-key-mensagem_usuario_"] [data-testid="stChatMessage"] {
+  margin-inline-start: auto;
+  flex-direction: row-reverse;
+}
+
+[class*="st-key-mensagem_usuario_"] [data-testid="stChatMessageContent"] {
+  border-radius: .85rem .3rem .85rem .85rem;
+  background: var(--banco-marinho);
+  color: #fff;
+}
+
+[class*="st-key-mensagem_usuario_"] [data-testid="stText"] > span { color: #fff; }
+[class*="st-key-mensagem_usuario_"] [data-testid="stCaptionContainer"] p {
+  color: #c1e4d8;
+}
+
+[class*="st-key-mensagem_usuario_"] [data-testid="stChatMessageAvatarCustom"] {
+  background: #e3ecf0;
+  color: var(--banco-marinho-suave);
+}
+
+.st-key-perguntas_banco { padding-inline-start: 2.55rem; }
+.st-key-perguntas_banco button {
+  border-color: #90b8af;
+  border-radius: 999px;
+  color: var(--banco-petroleo);
+  background: #f7fbf9;
+  font-size: .86rem;
+}
+
+.st-key-entrada_banco {
+  padding: .75rem clamp(.75rem, 3vw, 1.5rem);
+  border-top: 1px solid var(--banco-linha);
+  background: #f3f8f5;
+  box-shadow: inset 0 1px #fff;
+}
+
+.st-key-entrada_banco [data-testid="stChatInput"] textarea { font-size: 1rem; }
+.st-key-entrada_banco [data-testid="stChatInput"] textarea::placeholder {
+  opacity: 1;
+  color: #475e61;
+}
+.st-key-entrada_banco [data-baseweb="textarea"] { border-color: #839995; }
+.st-key-entrada_banco [data-testid="stChatInput"] button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.st-key-atalhos_banco {
+  margin: 0 clamp(.75rem, 3vw, 1.5rem) .75rem;
+  width: auto;
+  background: #f6f9f7;
+}
+
+.st-key-apoio_banco { padding: 1rem; }
+.st-key-controles_banco { gap: .5rem; }
+.st-key-apoio_banco hr { margin: 0; }
+
+.st-key-conversa_banco button, .st-key-apoio_banco button {
+  min-height: 2.75rem;
+}
+
+.st-key-apoio_banco button:hover {
+  background: #edf5f0;
+  border-color: #80a99d;
+  color: var(--banco-petroleo);
+}
+
+.st-key-marca_banco button:focus-visible,
+.st-key-conversa_banco button:focus-visible,
+.st-key-apoio_banco button:focus-visible {
+  outline: 2px solid var(--banco-petroleo);
+  outline-offset: 3px;
+}
+
+.st-key-marca_banco button:focus-visible { outline-color: var(--banco-menta); }
+.st-key-entrada_banco [data-baseweb="textarea"]:focus-within {
+  outline: 2px solid var(--banco-petroleo);
+  outline-offset: 2px;
+}
+
+@media (max-width: 49rem) {
+  .st-key-painel_banco [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-conversa_banco) {
+    flex-direction: column;
+  }
+
+  .st-key-painel_banco [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-conversa_banco) > [data-testid="stColumn"] {
+    width: 100%;
+    flex: none;
+  }
+
+  .st-key-atalhos_banco [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  .st-key-atalhos_banco [data-testid="stColumn"] { min-width: min(8.4rem, 100%); }
+  .st-key-conversa_banco:has(.st-key-atalhos_banco) .st-key-historico_banco {
+    height: clamp(13rem, 32svh, 19rem) !important;
+  }
+}
+
+@media (max-width: 30rem) {
+  [data-testid="stMainBlockContainer"] { padding: 1rem .65rem 1.35rem; }
+  .st-key-marca_banco { min-height: 4rem; padding-inline: .65rem; gap: .55rem; }
+  .st-key-marca_banco [data-testid="stPopoverButton"] { padding-inline: .55rem; font-size: .85rem; }
+  .st-key-identidade_banco { flex-wrap: nowrap; gap: .45rem; }
+  .st-key-simbolo_banco { width: 2rem; height: 2rem; }
+  .st-key-cabecalho_banco { padding-block: .75rem; }
+  .st-key-historico_banco [data-testid="stChatMessage"] { max-width: 100%; gap: .4rem; }
+  .st-key-historico_banco [data-testid="stChatMessageContent"] { padding: .55rem .7rem; }
+  .st-key-perguntas_banco { padding-inline-start: 0; }
+}

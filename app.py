@@ -46,6 +46,10 @@ ATALHOS = (
     ("Pedir aumento", "solicitar aumento de limite"),
     ("Ver cotação", "câmbio"),
 )
+PERGUNTAS_INICIAIS = (
+    "Quais serviços estão disponíveis?",
+    "Como começo?",
+)
 ETAPAS_COM_RASCUNHO = frozenset({
     Etapa.NASCIMENTO, Etapa.VALOR, Etapa.CONVITE, Etapa.RENDA, Etapa.EMPREGO,
     Etapa.DESPESAS, Etapa.DEPENDENTES, Etapa.DIVIDAS, Etapa.REANALISE, Etapa.MOEDA,
@@ -71,12 +75,39 @@ def texto_para_historico(texto: str, etapa: str | None) -> str:
     return texto
 
 
-def exibir_mensagem(papel: str, texto: str) -> None:
-    with st.chat_message(papel):
-        if papel == "user":
+def exibir_mensagem(papel: str, texto: str, indice: int) -> None:
+    usuario = papel == "user"
+    avatar = ":material/person:" if usuario else ":material/account_balance:"
+    chave = f"mensagem_{'usuario' if usuario else 'assistente'}_{indice}"
+    with st.container(key=chave), st.chat_message(papel, avatar=avatar):
+        st.caption("Você" if usuario else "Banco Ágil")
+        if usuario:
             st.text(texto)
         else:
             st.markdown(texto.replace("$", r"\$"))
+
+
+def exibir_marca() -> None:
+    with st.container(key="marca_banco", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        with st.container(key="identidade_banco", horizontal=True, vertical_alignment="center"):
+            with st.container(key="simbolo_banco"):
+                st.markdown(":material/account_balance:")
+            st.title("Banco Ágil", anchor=False)
+        with st.popover("Dados para testar", icon=":material/key:"):
+            st.caption("Use somente estes dados fictícios.")
+            st.markdown("**CPF**")
+            st.code("012.345.678-99", language=None)
+            st.markdown("**Data de nascimento**")
+            st.code("20/05/1990", language=None)
+
+
+def escolher_pergunta_inicial() -> str | None:
+    escolha = None
+    with st.container(key="perguntas_banco", horizontal=True):
+        for pergunta in PERGUNTAS_INICIAIS:
+            if st.button(pergunta, key=f"pergunta-{pergunta}"):
+                escolha = pergunta
+    return escolha
 
 
 def escolher_atalho() -> str | None:
@@ -103,7 +134,7 @@ def solicitar_reinicio(em_andamento: bool) -> None:
 
 def oferecer_reinicio(*, em_andamento: bool) -> None:
     st.button(
-        "Novo atendimento", key="novo-atendimento", width="stretch",
+        "Novo atendimento", key="novo-atendimento", width="stretch", icon=":material/add:",
         on_click=solicitar_reinicio, args=(em_andamento,),
     )
     if st.session_state.get("confirmar_reinicio"):
@@ -120,76 +151,19 @@ def oferecer_reinicio(*, em_andamento: bool) -> None:
 
 def escolher_comando(*, pode_voltar: bool) -> str | None:
     with st.container(key="controles_banco"):
-        if pode_voltar:
-            voltar, encerrar = st.columns(2)
-            clicou_voltar = voltar.button(
-                "Voltar às opções", help="Cancela a operação atual", key="cancelar-operacao", width="stretch",
-            )
-        else:
-            encerrar = st
-            clicou_voltar = False
-        if encerrar.button("Encerrar atendimento", key="encerrar-atendimento"):
+        clicou_voltar = pode_voltar and st.button(
+            "Voltar às opções", help="Cancela a operação atual", key="cancelar-operacao",
+            width="stretch", icon=":material/arrow_back:",
+        )
+        if st.button("Encerrar atendimento", key="encerrar-atendimento", width="stretch", icon=":material/logout:"):
             return ENCERRAR
         return VOLTAR if clicou_voltar else None
 
 
 def main() -> None:
-    st.set_page_config(page_title="Banco Ágil", page_icon="▣", layout="centered")
-    st.html("""
-    <style>
-      [data-testid="stMainBlockContainer"] {
-        max-width: 50rem;
-        padding-top: 3.4rem;
-        padding-inline: clamp(1rem, 4vw, 2.5rem);
-      }
-      [data-testid="stSidebar"] { border-right: 1px solid #cddfd8; }
-      [data-testid="stAppDeployButton"] { display: none; }
-      .st-key-cabecalho_banco {
-        background: linear-gradient(130deg, #e8f5ee, #f8fcf9 76%);
-        border: 1px solid #bcdacd;
-        border-top: 4px solid #087560;
-        border-radius: 1rem;
-        padding: clamp(1rem, 4vw, 1.9rem);
-        margin-bottom: .45rem;
-        gap: .28rem;
-      }
-      .st-key-cabecalho_banco h1 {
-        font-size: clamp(2.1rem, 7vw, 3.2rem);
-        letter-spacing: -.045em;
-        line-height: 1.02;
-        padding-block: .15rem .23rem;
-      }
-      .st-key-cabecalho_banco [data-testid="stCaptionContainer"] p {
-        color: #245949;
-        line-height: 1.45;
-      }
-      [data-testid="stChatMessage"] {
-        background: #fff;
-        border: 1px solid #dce9e3;
-        border-radius: 1rem;
-        padding: .95rem 1rem;
-      }
-      [data-testid="stChatMessage"] p { line-height: 1.55; }
-      [data-testid="stChatMessage"] [data-testid="stText"] { white-space: pre-wrap; overflow-wrap: anywhere; }
-      .st-key-atalhos_banco button, .st-key-controles_banco button { min-height: 2.75rem; }
-      button:focus-visible, textarea:focus-visible {
-        outline: 2px solid #087560;
-        outline-offset: 2px;
-      }
-      @media (max-width: 600px) {
-        [data-testid="stMainBlockContainer"] { padding-top: 3.1rem; }
-        [data-testid="stChatMessage"] { padding: .7rem .75rem; }
-        .st-key-atalhos_banco [data-testid="stHorizontalBlock"],
-        .st-key-controles_banco [data-testid="stHorizontalBlock"] { flex-wrap: wrap; gap: .4rem; }
-        .st-key-atalhos_banco [data-testid="stColumn"],
-        .st-key-controles_banco [data-testid="stColumn"] { min-width: min(10rem, 100%); }
-      }
-    </style>
-    """)
-    with st.container(key="cabecalho_banco"):
-        st.caption("Demonstração · dados fictícios")
-        st.title("Banco Ágil", anchor=False)
-        st.caption("Assistente virtual")
+    st.set_page_config(page_title="Banco Ágil", page_icon="🏦", layout="wide")
+    st.html(RAIZ / "banco_agil" / "interface.css")
+    exibir_marca()
 
     caminho = Path(os.getenv("BANCO_AGIL_DADOS_DIR", str(RAIZ / ".dados"))).expanduser().resolve()
     try:
@@ -212,28 +186,43 @@ def main() -> None:
     escolha_pendente = bool(contexto.get("opcoes_pendentes"))
     assunto_livre = autenticado and etapa == Etapa.ASSUNTO and not escolha_pendente
 
-    with st.sidebar:
-        st.header("Atendimento", anchor=False)
+    with st.container(key="painel_banco"):
+        coluna_chat, coluna_apoio = st.columns([3, 1], gap="small")
+    with coluna_chat, st.container(key="conversa_banco"):
+        with st.container(key="cabecalho_banco"):
+            st.header("Atendimento", anchor=False)
+            st.caption("Assistente virtual")
+        pergunta = None
+        with st.container(key="historico_banco", height=410, border=False, autoscroll=True):
+            for indice, (papel, texto) in enumerate(st.session_state.historico):
+                exibir_mensagem(papel, texto, indice)
+            if not encerrado and len(st.session_state.historico) == 1:
+                pergunta = escolher_pergunta_inicial()
+        atalho = escolher_atalho() if assunto_livre else None
+        with st.container(key="entrada_banco"):
+            if encerrado:
+                st.button(
+                    "Novo atendimento", key="novo-apos-encerramento", type="primary",
+                    icon=":material/add:", on_click=reiniciar_conversa,
+                )
+            entrada = st.chat_input("Digite sua mensagem", disabled=encerrado, max_chars=LIMITE_MENSAGEM)
+
+    comando = None
+    with coluna_apoio, st.container(key="apoio_banco"):
+        st.subheader("Sua sessão", anchor=False)
         if encerrado:
-            st.caption("Sessão encerrada")
+            st.badge("Sessão encerrada", color="gray", icon=":material/check_circle:")
         else:
-            st.caption("Sessão identificada" if autenticado else "Identificação pendente")
+            if autenticado:
+                st.badge("Sessão identificada", color="green", icon=":material/verified_user:")
+            else:
+                st.badge("Identificação pendente", color="gray", icon=":material/person:")
             oferecer_reinicio(em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente)
+            comando = escolher_comando(pode_voltar=autenticado and not assunto_livre)
         st.divider()
-        st.subheader("Dados para testar", anchor=False)
-        st.markdown("**CPF** `012.345.678-99`  \n**Nascimento** `20/05/1990`")
-        st.caption("Use os dados fictícios acima nesta demonstração local.")
+        st.caption("Demonstração. O CPF e a data de nascimento aparecem mascarados no histórico.")
 
-    for papel, texto in st.session_state.historico:
-        exibir_mensagem(papel, texto)
-
-    if encerrado:
-        st.button("Novo atendimento", key="novo-apos-encerramento", type="primary", on_click=reiniciar_conversa)
-
-    atalho = escolher_atalho() if assunto_livre else None
-    comando = escolher_comando(pode_voltar=autenticado and not assunto_livre) if not encerrado else None
-    entrada = st.chat_input("Digite sua mensagem", disabled=encerrado, max_chars=LIMITE_MENSAGEM)
-    mensagem = comando or entrada or atalho
+    mensagem = comando or entrada or atalho or pergunta
     if mensagem:
         novo = processar_turno(mensagem=mensagem, fase=turno["fase"], contexto=contexto, banco=banco)
         st.session_state.turno = novo

@@ -9,6 +9,7 @@ from banco_agil.fluxo import Etapa, Fase
 
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
+SUGESTOES_PUBLICAS = {"Quais serviços estão disponíveis?", "Como começo?"}
 
 
 def test_historico_mascara_identificadores_ao_lado_de_texto_livre():
@@ -88,7 +89,7 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
     ui = AppTest.from_file(APP, default_timeout=15).run()
     acoes_de_sessao = {"Novo atendimento", "Encerrar atendimento"}
-    assert {botao.label for botao in ui.button} == acoes_de_sessao
+    assert {botao.label for botao in ui.button} == acoes_de_sessao | SUGESTOES_PUBLICAS
     assert any("Assistente virtual" in legenda.value for legenda in ui.caption)
 
     autenticar(ui)
@@ -107,6 +108,22 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
     assert len([item for item in ui.session_state.historico if item[0] == "user"]) == 6
     with (tmp_path / "solicitacoes_aumento_limite.csv").open(newline="", encoding="utf-8") as arquivo:
         assert list(csv.DictReader(arquivo)) == []
+
+
+def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_path, monkeypatch):
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    ui = AppTest.from_file(APP, default_timeout=15).run()
+    pergunta = "Quais serviços estão disponíveis?"
+    next(botao for botao in ui.button if botao.label == pergunta).click().run()
+
+    assert ui.session_state.historico[-2] == ("user", pergunta)
+    resposta = ui.session_state.historico[-1][1].casefold()
+    assert "limite" in resposta and "cotação" in resposta and "cpf" not in resposta
+    assert ui.session_state.turno["contexto"] == {"etapa": Etapa.CPF}
+    botoes = {botao.label for botao in ui.button}
+    assert botoes.isdisjoint(SUGESTOES_PUBLICAS | {"Consultar limite", "Pedir aumento", "Ver cotação"})
+    ui.run()
+    assert [texto for papel, texto in ui.session_state.historico if papel == "user"] == [pergunta]
 
 
 def test_interface_exibe_texto_literal_do_usuario(tmp_path, monkeypatch):
