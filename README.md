@@ -82,3 +82,5 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisões em primeira pessoa. O [roteiro de evidências](.claude/skills/pipeline/EVIDENCIA-POR-CRITERIO.md) descreve os requisitos que orientaram a revisão.
 
 A [rastreabilidade da entrega](docs/rastreabilidade.md) relaciona as microtarefas aos critérios e explica como as versões são verificadas no GitHub.
+
+As [decisões de conversa e segurança](docs/conversa-segura.md) descrevem os controles da interface e os pontos de verificação.
