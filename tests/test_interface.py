@@ -1,6 +1,7 @@
 import csv
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from app import texto_para_historico
@@ -19,9 +20,68 @@ def test_historico_mascara_identificadores_ao_lado_de_texto_livre():
     assert texto_para_historico("tenho 2 filhos", "dependentes") == "[dependentes informados]"
 
 
+@pytest.mark.parametrize(
+    ("etapa", "mensagem", "esperada"),
+    [
+        (Etapa.CPF, "Oi, tudo bem?", "Oi, tudo bem?"),
+        (Etapa.CPF, "Quais serviços vocês oferecem?", "Quais serviços vocês oferecem?"),
+        (Etapa.CPF, "O CPF é 11 dígitos?", "O CPF é 11 dígitos?"),
+        (Etapa.CPF, "Meu CPF é 012.345.678-99", "Meu CPF é [CPF informado]"),
+        (Etapa.CPF, "Meu CPF é 012.345, digitei só o começo", "Meu CPF é [CPF informado], digitei só o começo"),
+        (Etapa.CPF, "012.345.", "[CPF informado]"),
+        (Etapa.NASCIMENTO, "Por que vocês pedem a data de nascimento?", "Por que vocês pedem a data de nascimento?"),
+        (Etapa.NASCIMENTO, "Vocês pedem a data de nascimento 2 vezes?", "Vocês pedem a data de nascimento 2 vezes?"),
+        (Etapa.NASCIMENTO, "Eu nasci em 20/05/1990", "Eu nasci em [data informada]"),
+        (Etapa.NASCIMENTO, "Eu nasci em 20 de maio de 1990", "Eu nasci em [data informada]"),
+        (Etapa.NASCIMENTO, "20/05", "[data informada]"),
+        (Etapa.NASCIMENTO, "Minha data de nascimento é 20/05, falta o ano", "Minha data de nascimento é [data informada], falta o ano"),
+        (Etapa.NASCIMENTO, "Me explique os 2 passos", "Me explique os 2 passos"),
+        (Etapa.CPF, "<strong>Olá</strong>", "<strong>Olá</strong>"),
+        (Etapa.CPF, "Meu celular é 912345678, posso continuar?", "Meu celular é [telefone informado], posso continuar?"),
+    ],
+)
+def test_historico_distingue_mensagens_de_valores_de_identificacao(etapa, mensagem, esperada):
+    assert texto_para_historico(mensagem, etapa) == esperada
+
+
 def autenticar(ui):
     ui.chat_input[0].set_value("01234567899").run()
     ui.chat_input[0].set_value("20/05/1990").run()
+
+
+def test_interface_mostra_conversa_publica_e_mascara_dados_durante_identificacao(tmp_path, monkeypatch):
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    ui = AppTest.from_file(APP, default_timeout=15).run()
+    abertura = ui.session_state.historico[0][1].casefold()
+    assert "como posso ajudar" in abertura and "cpf" not in abertura
+
+    saudacao = "Oi, tudo bem?"
+    ui.chat_input[0].set_value(saudacao).run()
+    assert ui.session_state.historico[-2] == ("user", saudacao)
+    assert any(elemento.value == saudacao for elemento in ui.text)
+    replica = ui.session_state.historico[-1][1].casefold()
+    assert "tudo bem" in replica and "cpf" not in replica
+
+    pergunta = "Quais serviços o Banco Ágil oferece?"
+    ui.chat_input[0].set_value(pergunta).run()
+    assert ui.session_state.historico[-2] == ("user", pergunta)
+    replica = ui.session_state.historico[-1][1].casefold()
+    assert "limite" in replica and "cotação" in replica and "cpf" not in replica
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.CPF
+
+    ui.chat_input[0].set_value("Meu CPF é 012.345.678-99").run()
+    assert ui.session_state.historico[-2] == ("user", "Meu CPF é [CPF informado]")
+    pergunta = "Por que vocês pedem minha data de nascimento?"
+    ui.chat_input[0].set_value(pergunta).run()
+    assert ui.session_state.historico[-2] == ("user", pergunta)
+    assert "cadastro" in ui.session_state.historico[-1][1].casefold()
+    assert any(elemento.value == pergunta for elemento in ui.text)
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.NASCIMENTO
+
+    ui.chat_input[0].set_value("Eu nasci em 20/05/1990").run()
+    assert ui.session_state.historico[-2] == ("user", "Eu nasci em [data informada]")
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert all("012.345.678-99" not in texto and "20/05/1990" not in texto for _, texto in ui.session_state.historico)
 
 
 def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, monkeypatch):

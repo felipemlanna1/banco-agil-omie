@@ -15,9 +15,28 @@ RAIZ = Path(__file__).resolve().parent
 CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 NASCIMENTO = re.compile(r"(?<!\d)(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})(?!\d)")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b")
-TELEFONE = re.compile(r"(?<!\d)(?:\+55[ .-]?)?(?:\(\d{2}\)[ .-]?|\d{2}[ .-])9?\d{4}[ .-]\d{4}(?!\d)")
+TELEFONE = re.compile(r"(?<!\d)(?:\+55[ .-]?)?(?:\(\d{2}\)[ .-]?|\d{2}[ .-])9?\d{4}[ .-]?\d{4}(?!\d)")
+VALOR_NUMERICO = r"\d(?:[\d./ -]*\d)?"
+DATA_POR_EXTENSO = (
+    r"\d{1,2}\s+de\s+(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|"
+    r"agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{1,4})?\b"
+)
+CPF_DECLARADO = re.compile(
+    rf"(\bcpf\b(?:\s+(?:é|e))?\s*[:=]?\s*){VALOR_NUMERICO}(?!\d|\s+d[ií]gitos\b)",
+    re.IGNORECASE,
+)
+NASCIMENTO_DECLARADO = re.compile(
+    rf"(\b(?:nascimento(?:\s+(?:é|e|foi))?|nasci\s+(?:em|no dia))\s*[:=]?\s*)"
+    rf"(?:{DATA_POR_EXTENSO}|{VALOR_NUMERICO})(?!\d|\s+vez(?:es)?\b)",
+    re.IGNORECASE,
+)
+TELEFONE_DECLARADO = re.compile(
+    r"(\b(?:telefone|celular)(?:\s+(?:é|e))?\s*[:=]?\s*)9?\d{4}[ .-]?\d{4}(?!\d)",
+    re.IGNORECASE,
+)
+CPF_PARCIAL = re.compile(VALOR_NUMERICO)
+NASCIMENTO_PARCIAL = re.compile(rf"(?:{DATA_POR_EXTENSO}|{VALOR_NUMERICO})", re.IGNORECASE)
 RESPOSTAS_PRIVADAS = {
-    "cpf": "[CPF informado]", "nascimento": "[data informada]",
     "renda": "[renda informada]", "emprego": "[ocupação informada]",
     "despesas": "[despesas informadas]", "dependentes": "[dependentes informados]",
     "dividas": "[resposta informada]",
@@ -40,7 +59,16 @@ def texto_para_historico(texto: str, etapa: str | None) -> str:
         return RESPOSTAS_PRIVADAS[etapa]
     texto = EMAIL.sub("[e-mail informado]", texto)
     texto = TELEFONE.sub("[telefone informado]", texto)
-    return NASCIMENTO.sub("[data informada]", CPF.sub("[CPF informado]", texto))
+    texto = TELEFONE_DECLARADO.sub(r"\1[telefone informado]", texto)
+    texto = CPF_DECLARADO.sub(r"\1[CPF informado]", texto)
+    texto = NASCIMENTO_DECLARADO.sub(r"\1[data informada]", texto)
+    texto = NASCIMENTO.sub("[data informada]", CPF.sub("[CPF informado]", texto))
+    valor = texto.strip().rstrip(".!?").strip()
+    if etapa == Etapa.CPF and CPF_PARCIAL.fullmatch(valor):
+        return "[CPF informado]"
+    if etapa == Etapa.NASCIMENTO and NASCIMENTO_PARCIAL.fullmatch(valor):
+        return "[data informada]"
+    return texto
 
 
 def exibir_mensagem(papel: str, texto: str) -> None:
