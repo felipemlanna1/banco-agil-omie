@@ -133,6 +133,38 @@ def test_recusar_entrevista_preserva_score_e_oferece_novo_assunto(banco: BancoCs
     assert ler_csv(tmp_path / "clientes.csv")[0]["score"] == "350"
 
 
+@pytest.mark.parametrize(("resposta", "score"), [("sim", "370"), ("tenho", "370"), ("não", "570"), ("não tenho", "570")])
+def test_dividas_exigem_resposta_explicita_antes_de_atualizar_score(
+    banco: BancoCsv, tmp_path: Path, resposta: str, score: str,
+):
+    turnos = conversa(banco, [
+        CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite", "3000", "quero",
+        "6000", "formal", "2000", "1",
+    ])
+    assert "renda mensal" in turnos[5]["resposta"]
+    turno = turnos[-1]
+    assert turno["contexto"]["etapa"] == Etapa.DIVIDAS
+    contexto_da_pergunta = turno["contexto"].copy()
+    clientes = tmp_path / "clientes.csv"
+    pedidos = tmp_path / "solicitacoes_aumento_limite.csv"
+    clientes_antes, pedidos_antes = clientes.read_bytes(), pedidos.read_bytes()
+
+    for ambigua in ("quero", "aceito", "sim, quero", "não quero", "sim, não tenho", "não, tenho"):
+        turno = processar_turno(mensagem=ambigua, fase=turno["fase"], contexto=turno["contexto"], banco=banco)
+        assert turno["fase"] == Fase.ENTREVISTA
+        assert turno["contexto"] == contexto_da_pergunta
+        assert "Você tem dívidas ativas? Responda sim ou não." in turno["resposta"]
+        assert clientes.read_bytes() == clientes_antes
+        assert pedidos.read_bytes() == pedidos_antes
+
+    reanalise = processar_turno(mensagem=resposta, fase=turno["fase"], contexto=turno["contexto"], banco=banco)
+    assert reanalise["fase"] == Fase.CREDITO
+    assert reanalise["contexto"]["etapa"] == Etapa.REANALISE
+    assert f"atualizado para {score}" in reanalise["resposta"]
+    assert ler_csv(clientes)[0]["score"] == score
+    assert pedidos.read_bytes() == pedidos_antes
+
+
 def test_cotacao_controla_falha_permite_nova_tentativa_e_encerra(banco: BancoCsv):
     moedas = []
 

@@ -158,6 +158,15 @@ def resposta_sim_nao(mensagem: str) -> bool | None:
     return None
 
 
+def resposta_sobre_dividas(mensagem: str) -> bool | None:
+    texto = texto_simples(mensagem)
+    if texto in {"sim", "tenho", "sim, tenho", "tenho dividas", "tenho dividas ativas"}:
+        return True
+    if texto in {"nao", "nao tenho", "nao, nao tenho", "nao tenho dividas", "nao tenho dividas ativas", "sem dividas"}:
+        return False
+    return None
+
+
 def reais(valor: Decimal) -> str:
     formatado = f"{valor:,.2f}".translate(str.maketrans({",": ".", ".": ","}))
     return f"R$ {formatado}"
@@ -322,7 +331,7 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
             sessao["dependentes"] = int(mensagem)
             proxima = Etapa.DIVIDAS
         else:
-            tem_dividas = resposta_sim_nao(mensagem)
+            tem_dividas = resposta_sobre_dividas(mensagem)
             if tem_dividas is None:
                 raise ValueError("Resposta inválida")
             score = calcular_score(sessao["renda"], sessao["emprego"], sessao["despesas"], sessao["dependentes"], tem_dividas)
