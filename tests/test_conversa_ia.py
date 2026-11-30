@@ -141,7 +141,7 @@ def test_adaptador_local_envia_a_ultima_troca_e_descarta_resposta_truncada(monke
         fechada = False
 
         def __init__(self, host, porta, *, timeout):
-            assert (host, porta, timeout) == ("127.0.0.1", 8566, 8)
+            assert (host, porta, timeout) == ("127.0.0.1", 8566, 12)
 
         def request(self, metodo, caminho, *, body, headers):
             assert (metodo, caminho) == ("POST", "/v1/chat/completions")
@@ -149,6 +149,7 @@ def test_adaptador_local_envia_a_ultima_troca_e_descarta_resposta_truncada(monke
             dados = json.loads(body)
             assert dados["model"] == "modelo-teste"
             assert dados["messages"][0]["role"] == "system"
+            assert "corrigindo um mal-entendido" in dados["messages"][0]["content"]
             assert dados["messages"][1:] == [
                 {"role": "user", "content": SAUDACAO},
                 {"role": "assistant", "content": RESPOSTA_SAUDACAO},
