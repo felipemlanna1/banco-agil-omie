@@ -158,23 +158,42 @@ def test_saida_global_pode_encerrar_mensagem_antes_de_gravacao(banco: BancoCsv, 
     assert ler_csv(tmp_path / "solicitacoes_aumento_limite.csv") == []
 
 
+@pytest.mark.parametrize("despedida", [
+    "Por favor, gostaria de finalizar o atendimento.",
+    "Quero sair agora!",
+    "Vamos terminar por aqui.",
+])
 @pytest.mark.parametrize(("mensagens", "fase"), [
     ([CPF_DEMO], Fase.TRIAGEM),
     ([CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite"], Fase.CREDITO),
     ([CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite", "3000", "sim"], Fase.ENTREVISTA),
     ([CPF_DEMO, NASCIMENTO_DEMO, "câmbio"], Fase.CAMBIO),
 ])
-def test_saida_alcanca_os_quatro_papeis_e_limpa_sessao(banco: BancoCsv, mensagens: list[str], fase: Fase):
+def test_saida_alcanca_os_quatro_papeis_e_limpa_sessao(
+    banco: BancoCsv, mensagens: list[str], fase: Fase, despedida: str,
+):
     def nao_cotar(_moeda: str) -> CotacaoDeTeste:
         pytest.fail("Uma conversa encerrada não deve consultar a API.")
 
-    turnos = conversa(banco, [*mensagens, "Por favor, gostaria de finalizar o atendimento.", "USD"], cotar=nao_cotar)
+    turnos = conversa(banco, [*mensagens, despedida, "USD"], cotar=nao_cotar)
 
     assert turnos[-3]["fase"] == fase
     assert "Atendimento encerrado" in turnos[-2]["resposta"]
     assert "já terminou" in turnos[-1]["resposta"]
     assert turnos[-1]["fase"] == Fase.ENCERRADO
     assert turnos[-1]["contexto"] == {"etapa": Etapa.ENCERRADO}
+
+
+@pytest.mark.parametrize("mensagem", [
+    "Não quero sair agora.",
+    "Quero sair do cheque especial agora.",
+    "Vamos terminar a entrevista por aqui e consultar o limite?",
+])
+def test_saida_nao_interpreta_negacao_ou_outro_assunto_como_encerramento(banco: BancoCsv, mensagem: str):
+    turnos = conversa(banco, [CPF_DEMO, NASCIMENTO_DEMO, mensagem, "consultar limite"])
+
+    assert turnos[-2]["fase"] == Fase.TRIAGEM
+    assert "R$ 1.000,00" in turnos[-1]["resposta"]
 
 
 def test_credito_ignora_outro_cpf_escrito_na_solicitacao(banco: BancoCsv):

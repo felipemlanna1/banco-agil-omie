@@ -129,6 +129,7 @@ PEDIDO_DE_SAIDA = re.compile(
     r"(?:(?:quero|gostaria de|preciso|pode|podemos|vamos) )?"
     r"(?:sair|encerrar|encerre|terminar|termine|finalizar|finalize|fechar|feche|tchau|ate logo)"
     r"(?: (?:o |a |do |da )?(?:atendimento|conversa|sessao))?"
+    r"(?: (?:agora|por aqui))?"
     r"(?:,? (?:por favor|obrigad[oa]))?"
 )
 ETAPAS_CREDITO = frozenset({Etapa.VALOR, Etapa.CONVITE, Etapa.REANALISE})
