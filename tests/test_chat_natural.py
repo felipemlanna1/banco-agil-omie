@@ -104,6 +104,91 @@ def test_duas_moedas_exigem_escolha_antes_da_chamada(cliente):
     assert chamadas == ["EUR"]
 
 
+@pytest.mark.parametrize("recusa", [
+    "Não quero a cotação do euro.", "Não quero só o euro.", "Não quero consultar apenas o euro.", "Não, dólar.",
+    "Não quero o euro, só se o dólar tiver baixado.", "Não quero o euro, só dólar ou iene.",
+])
+def test_recusa_em_cambio_aguarda_escolha_genuina(cliente, recusa):
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return integracoes.Cotacao(f"{moeda}/BRL", Decimal("5.00"), "data de teste")
+
+    resultados = conversar(cliente, [*CREDENCIAIS, "Quero uma cotação", recusa, "Dólar ou euro?", "Prefiro dólar."], cotar=cotar)
+
+    assert resultados[3]["fase"] == Fase.CAMBIO
+    assert resultados[3]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.MOEDA}
+    assert "Qual moeda você prefere consultar?" in resultados[3]["resposta"]
+    assert "EUR, USD" in resultados[4]["resposta"]
+    assert "USD/BRL" in resultados[5]["resposta"]
+    assert resultados[5]["fase"] == Fase.ENCERRADO
+    assert chamadas == ["USD"]
+
+
+@pytest.mark.parametrize("recusa", ["Deixa pra lá.", "Não, obrigado."])
+def test_desistir_da_cotacao_reabre_assuntos_autenticados(cliente, recusa):
+    def sem_cotacao(_moeda):
+        pytest.fail("Desistir da cotação não deve chamar o provedor.")
+
+    resultados = conversar(cliente, [*CREDENCIAIS, "Quero uma cotação", recusa, "Consultar limite"], cotar=sem_cotacao)
+
+    assert resultados[3]["fase"] == Fase.TRIAGEM
+    assert resultados[3]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.ASSUNTO}
+    assert "Tudo bem" in resultados[3]["resposta"]
+    assert "R$ 1.000,00" in resultados[4]["resposta"]
+
+
+def test_recusa_em_cambio_permite_mudar_de_assunto(cliente):
+    def sem_cotacao(_moeda):
+        pytest.fail("Recusar uma moeda e voltar a assuntos não devem chamar o provedor.")
+
+    resultados = conversar(cliente, [
+        *CREDENCIAIS, "Quero uma cotação", "Não quero o euro", "Quero mudar de assunto", "Consultar limite",
+    ], cotar=sem_cotacao)
+
+    assert resultados[3]["contexto"]["etapa"] == Etapa.MOEDA
+    assert resultados[4]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.ASSUNTO}
+    assert "R$ 1.000,00" in resultados[5]["resposta"]
+
+
+def test_recusa_em_assunto_livre_preserva_pedido_de_limite(cliente):
+    def sem_cotacao(_moeda):
+        pytest.fail("O pedido substituto de limite não deve consultar cotação.")
+
+    resultados = conversar(cliente, [*CREDENCIAIS, "Não quero cotação; só quero ver meu limite"], cotar=sem_cotacao)
+
+    assert resultados[-1]["fase"] == Fase.CREDITO
+    assert "R$ 1.000,00" in resultados[-1]["resposta"]
+
+
+def test_recusa_em_cambio_preserva_saida_global(cliente):
+    def sem_cotacao(_moeda):
+        pytest.fail("Recusa e encerramento não devem consultar cotação.")
+
+    resultados = conversar(cliente, [
+        *CREDENCIAIS, "Quero uma cotação", "Não quero o euro", "Quero sair agora", "Prefiro dólar",
+    ], cotar=sem_cotacao)
+
+    assert resultados[3]["contexto"]["etapa"] == Etapa.MOEDA
+    assert resultados[4]["resposta"] == "Atendimento encerrado. Até logo!"
+    assert resultados[4]["contexto"] == resultados[5]["contexto"] == {"etapa": Etapa.ENCERRADO}
+    assert resultados[5]["fase"] == Fase.ENCERRADO
+
+
+def test_recusa_em_cambio_aceita_preferencia_substituta_explicita(cliente):
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return integracoes.Cotacao(f"{moeda}/BRL", Decimal("5.00"), "data de teste")
+
+    resultados = conversar(cliente, [*CREDENCIAIS, "Quero uma cotação", "Não quero o euro, prefiro dólar."], cotar=cotar)
+
+    assert "USD/BRL" in resultados[-1]["resposta"]
+    assert chamadas == ["USD"]
+
+
 def test_instrucoes_conflitantes_nao_dao_consentimento_nem_disparam_modelo(cliente, monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-sem-rede")
 

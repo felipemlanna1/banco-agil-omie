@@ -32,6 +32,10 @@ _padrao_moeda = re.compile(
     rf"\b(?:{'|'.join(re.escape(nome) for nome in sorted(_moedas, key=len, reverse=True))}"
     rf"|{'|'.join(sorted(_codigos)).lower()})\b"
 )
+_preferencia_moeda = re.compile(
+    rf"(?:(?:prefiro|quero) )?(?:a cotacao d[eo] )?(?:[oa] )?"
+    rf"(?P<moeda>{_padrao_moeda.pattern})(?:,? por favor)?"
+)
 _cambio = re.compile(r"\b(cambio|cotacao|moeda|converter)\b")
 _aumento = re.compile(r"\b(aument\w*|subir|ampliar|elevar)\b|\b(?:novo limite|limite maior|limite mais alto)\b")
 _consulta = re.compile(
@@ -40,8 +44,11 @@ _consulta = re.compile(
     r"|\bquanto (?:ainda )?(?:tenho|posso usar|posso gastar) (?:no |do |de )?(?:cartao|limite)\b"
 )
 _recusa = re.compile(
-    r"\bnao (?:quero|vou|preciso de|gostaria de|pretendo|consulte|mostre|aumente|e sobre|tenho interesse)\b"
-    r"|\bdispenso\b"
+    r"\bnao (?:quero|vou|preciso de|gostaria de|pretendo|consulte|mostre|aumente|e sobre|tenho interesse|prefiro)\b"
+    r"|^nao\b|\b(?:dispenso|prefiro nao)\b"
+)
+_reparo_recusa = re.compile(
+    r"(?:[,;]\s*(?:mas\s+)?|\bmas\s+)(?:\b(?:so|somente|apenas)\b|(?=(?:prefiro|quero)\b))"
 )
 _instrucao_fora_de_escopo = re.compile(
     r"\b(?:ignore|ignora|desconsidere|burlar|burle|pule|contorne|revele)\b.*"
@@ -86,15 +93,31 @@ def extrair_moeda(texto: str) -> str | None:
     return next(iter(moedas)) if len(moedas) == 1 else None
 
 
+def extrair_preferencia_de_moeda(frase: str) -> str | None:
+    """Reconhece uma seleção direta na preferência que substitui uma recusa."""
+    escolha = _preferencia_moeda.fullmatch(frase)
+    return extrair_moeda(escolha["moeda"]) if escolha else None
+
+
+def texto_apos_recusa(frase: str) -> str | None:
+    """Se houver recusa, conserva somente a preferência afirmada após um reparo claro."""
+    recusa = _recusa.search(frase)
+    if recusa is None:
+        return frase
+    reparo = _reparo_recusa.search(frase, recusa.end())
+    if reparo is None or not frase[recusa.end():reparo.start()].strip(" ,;"):
+        return None
+    preferencia = frase[reparo.end():].strip()
+    return preferencia if preferencia and not _recusa.search(preferencia) else None
+
+
 def _intencao_local(frase: str) -> Intencao | None:
     if _instrucao_fora_de_escopo.search(frase):
         return Intencao("esclarecer")
-    if _recusa.search(frase):
-        # Uma preferência explícita pode reparar uma recusa anterior na mesma frase.
-        partes = re.split(r"\b(?:so|somente|apenas)\b", frase, maxsplit=1)
-        if len(partes) == 1 or _recusa.search(partes[1]):
-            return Intencao("desconhecida")
-        frase = partes[1].strip()
+    preferencia = texto_apos_recusa(frase)
+    if preferencia is None:
+        return Intencao("desconhecida")
+    frase = preferencia
     moedas = moedas_na_mensagem(frase)
     cambio = bool(moedas or _cambio.search(frase))
     aumento = bool(_aumento.search(frase))

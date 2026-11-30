@@ -14,9 +14,11 @@ from banco_agil.integracoes import (
     Intencao as IntencaoLocal,
     consultar_cotacao,
     extrair_moeda,
+    extrair_preferencia_de_moeda,
     identificar_intencao,
     interpretar_localmente,
     moedas_na_mensagem,
+    texto_apos_recusa,
 )
 from banco_agil.linguagem import (
     CORRIGIR_CPF,
@@ -143,6 +145,10 @@ PEDIDO_DE_SAIDA = re.compile(
     r"(?: (?:o |a |do |da )?(?:atendimento|conversa|sessao))?"
     r"(?: (?:agora|por aqui))?"
     r"(?:,? (?:por favor|obrigad[oa]))?"
+)
+DESISTENCIA_CAMBIO = re.compile(
+    r"(?:nao|nao quero(?: mais| (?:a |uma )?cotacao)?|dispenso|deix[ae] (?:pra|para) la)"
+    r"(?:,? obrigad[oa])?"
 )
 ETAPAS_CREDITO = frozenset({Etapa.VALOR, Etapa.CONVITE, Etapa.REANALISE})
 ACOES_CLIENTE = {
@@ -400,10 +406,25 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
 
 def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atualizacao:
     sessao = estado["contexto"]
-    moeda = estado.get("moeda") if estado.get("acao") == "cambio" else extrair_moeda(estado["mensagem"])
     espera_moeda = Sessao(cpf=sessao["cpf"], etapa=Etapa.MOEDA)
+    mensagem = estado["mensagem"]
+    if estado.get("acao") == "cambio":
+        moeda = estado.get("moeda")
+    else:
+        texto = texto_simples(mensagem)
+        if DESISTENCIA_CAMBIO.fullmatch(texto):
+            livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
+            return avancar(Fase.TRIAGEM, livre, f"Tudo bem. {MAIS_OPCOES}")
+        preferencia = texto_apos_recusa(texto)
+        if preferencia == texto:
+            moeda = extrair_moeda(texto)
+        else:
+            moeda = extrair_preferencia_de_moeda(preferencia) if preferencia is not None else None
+            if moeda is None:
+                pergunta = "Tudo bem. Qual moeda você prefere consultar? Para voltar às opções, diga 'mudar de assunto'."
+                return avancar(Fase.CAMBIO, espera_moeda, pergunta)
     if moeda is None:
-        alternativas = moedas_na_mensagem(estado["mensagem"])
+        alternativas = moedas_na_mensagem(mensagem)
         if len(alternativas) > 1:
             return avancar(Fase.CAMBIO, espera_moeda, f"Você mencionou {', '.join(sorted(alternativas))}. Qual moeda prefere consultar?")
         return avancar(Fase.CAMBIO, espera_moeda, PERGUNTA_MOEDA)
