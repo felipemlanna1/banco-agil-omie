@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-Simulação de atendimento bancário para o desafio técnico da Omie. O cliente entra com um CPF e uma data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
+Simulação de atendimento bancário para o desafio técnico da Omie. O cliente pode começar com uma saudação ou uma pergunta sobre a demonstração. Para usar os serviços, ele se identifica com CPF e data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
 
 ## Arquitetura
 
@@ -38,7 +38,7 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 
 ## Funcionalidades implementadas
 
-- A triagem valida CPF e nascimento juntos. Encerra após três pares válidos que não correspondem ao cadastro.
+- A triagem abre com uma saudação e conversa sobre a demonstração. Para seguir com um pedido, coleta o CPF, pede a data de nascimento e valida o par. Três pares válidos que não correspondem ao cadastro encerram o atendimento.
 - O crédito consulta o limite vigente, registra cada solicitação em CSV e decide com base na faixa do score. Quando o aumento é recusado, oferece a entrevista e aguarda consentimento.
 - A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
 - O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
@@ -79,6 +79,7 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
 - **Câmbio.** Em uma nova conversa, autentique-se e digite `cotação do dólar`. O valor exibido depende da hora da consulta.
 - **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
+- **Abertura.** Digite uma saudação ou pergunte quais serviços estão disponíveis. A mensagem fica no histórico e a resposta explica como o chat pode ajudar. Em seguida, peça seu limite e veja em que momento a identificação é necessária.
 - **Conversa.** Depois de autenticar, pergunte pelo limite e pela cotação na mesma frase. Escolha por onde começar. Para sair, use o botão ou escreva “Pode encerrar meu atendimento, por favor?”.
 - **Dados.** Use `BANCO_AGIL_DADOS_DIR` na interface para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível. Em caso de arquivo ausente na base existente, restaure a cópia de segurança ou escolha uma pasta nova para uma demonstração independente.
 - **Chaves opcionais.** Use `AWESOMEAPI_KEY` para autenticar sua conta de câmbio e `GEMINI_API_KEY` para habilitar a interpretação opcional. `GEMINI_MODEL` permite selecionar o modelo. A demonstração local pode ser feita sem essas chaves. O câmbio precisa de acesso à internet.
