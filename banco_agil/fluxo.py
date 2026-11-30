@@ -153,7 +153,7 @@ PEDIDO_DE_SAIDA = re.compile(
     r"|(?:eu )?nao (?:quero|desejo|pretendo) (?:continuar|seguir) (?:com )?"
     r"(?:o |a |meu |minha |este |esta |esse |essa )?(?:atendimento|conversa|sessao)"
     r")"
-    r"(?:,? (?:por favor|obrigad[oa]))?"
+    r"(?:[.!?,;]? (?:por favor|obrigad[oa]))?"
 )
 DESISTENCIA_CAMBIO = re.compile(
     r"(?:nao|nao quero(?: mais| (?:a |uma )?cotacao)?|dispenso|deix[ae] (?:pra|para) la)"
@@ -187,6 +187,11 @@ def resposta_sim_nao(mensagem: str, etapa: Etapa) -> bool | None:
         return True
     if (etapa, texto) in {(Etapa.CONVITE, "pode fazer a entrevista"), (Etapa.REANALISE, "pode reanalisar")}:
         return True
+    if etapa == Etapa.CONVITE and texto in {
+        "nao quero fazer a entrevista", "nao quero fazer entrevista",
+        "nao quero continuar a entrevista", "nao quero continuar com a entrevista",
+    }:
+        return False
     if texto in {"nao", "nao quero", "prefiro nao", "nao, obrigado", "nao, obrigada",
                  "prefiro deixar para depois", "vamos deixar para depois", "dessa vez nao"}:
         return False
@@ -279,7 +284,9 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             if not opcoes:
                 return avancar(Fase.TRIAGEM, livre, "Posso ajudar com a sua conta. Qual serviço você quer usar?")
             escolhas = " ou ".join(f"{i}) {ACOES_CLIENTE[acao]}" for i, acao in enumerate(opcoes, 1))
-            moeda = intencao.moeda or sessao.get("moeda_mencionada")
+            moeda = intencao.moeda
+            if moeda is None and texto_apos_recusa(texto) == texto:
+                moeda = sessao.get("moeda_mencionada")
             pergunta = f"Por onde você quer começar? {escolhas}."
             if texto in ESCOLHAS and ESCOLHAS[texto] >= len(opcoes):
                 pergunta = f"Essa opção não está na lista. {pergunta}"

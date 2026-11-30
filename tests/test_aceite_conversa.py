@@ -55,6 +55,7 @@ def test_classificador_opcional_abre_pergunta_sem_escolher_moeda(monkeypatch):
     "Quero encerrar esta conversa",
     "Quero parar por aqui",
     "Não quero continuar o atendimento",
+    "Quero encerrar o atendimento. Obrigado!",
 ])
 def test_pedido_de_encerramento_em_qualquer_papel(fase, contexto, despedida):
     banco = BancoProtegido()
@@ -83,6 +84,17 @@ def test_negacao_de_encerramento_preserva_a_etapa(mensagem):
     assert turno["contexto"] == contexto
 
 
+@pytest.mark.parametrize("recusa", ["Não quero fazer a entrevista", "Não quero continuar a entrevista"])
+def test_recusa_da_entrevista_volta_as_opcoes_sem_encerrar(recusa):
+    turno = processar_turno(
+        mensagem=recusa, fase=Fase.CREDITO,
+        contexto={"cpf": CPF, "etapa": Etapa.CONVITE, "limite_pendente": Decimal("3000")},
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert turno["contexto"] == {"cpf": CPF, "etapa": Etapa.ASSUNTO}
+    assert "Você pode consultar o limite" in turno["resposta"]
+
+
 @pytest.mark.parametrize("mensagem", ["Deixa pra lá.", "Quero mudar de assunto."])
 def test_cancelar_cambio_volta_aos_assuntos_com_a_sessao_autenticada(mensagem):
     fase, contexto = ESTADOS[-1]
@@ -92,6 +104,35 @@ def test_cancelar_cambio_volta_aos_assuntos_com_a_sessao_autenticada(mensagem):
     )
     assert turno["fase"] == Fase.TRIAGEM
     assert turno["contexto"] == {"cpf": CPF, "etapa": Etapa.ASSUNTO}
+
+
+@pytest.mark.parametrize("recusa", ["Não quero o euro", "Não quero a cotação"])
+def test_recusa_invalida_moeda_pendente_ate_nova_escolha_explicita(recusa):
+    turno = {"fase": Fase.TRIAGEM, "contexto": {"cpf": CPF, "etapa": Etapa.ASSUNTO}}
+
+    def enviar(mensagem, cotar=sem_ferramenta):
+        nonlocal turno
+        turno = processar_turno(
+            mensagem=mensagem, fase=turno["fase"], contexto=turno["contexto"],
+            banco=BancoProtegido(), cotar=cotar,
+        )
+        return turno
+
+    assert enviar("Consultar limite ou ver a cotação do euro")["contexto"]["moeda_mencionada"] == "EUR"
+    contexto = enviar(recusa)["contexto"]
+    assert contexto["opcoes_pendentes"] == ("consultar_limite", "cambio")
+    assert contexto["moeda_mencionada"] is None
+    assert "Qual moeda" in enviar("a segunda")["resposta"]
+    assert turno["contexto"]["etapa"] == Etapa.MOEDA
+
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return Cotacao(f"{moeda}/BRL", Decimal("5"), "horário de teste", "sentinela")
+
+    assert "USD/BRL" in enviar("Prefiro dólar", cotar)["resposta"]
+    assert chamadas == ["USD"]
 
 
 @pytest.mark.parametrize("fase,etapa", [(Fase.TRIAGEM, Etapa.ASSUNTO), (Fase.CAMBIO, Etapa.MOEDA)])
@@ -118,6 +159,7 @@ def test_negacao_ou_mencao_de_moeda_nao_dispara_cotacao(monkeypatch, fase, etapa
     ("USD", "USD"), ("Prefiro dólar canadense.", "CAD"),
     ("Quanto vale o euro hoje?", "EUR"), ("Qual é a cotação do euro?", "EUR"),
     ("Qual a cotação da libra?", "GBP"), ("Pode me dizer quanto tá o dólar?", "USD"),
+    ("Por favor, qual é a cotação do dólar hoje?", "USD"), ("Qual é o valor do dólar hoje?", "USD"),
     ("O euro não me interessa, prefiro dólar.", "USD"),
     ("Não quero o euro, só o dólar.", "USD"),
     ("Quero consultar a cotação do dólar", "USD"),

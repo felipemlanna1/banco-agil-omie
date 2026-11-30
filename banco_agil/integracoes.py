@@ -34,10 +34,11 @@ _padrao_moeda = re.compile(
     rf"|{'|'.join(sorted(_codigos)).lower()})\b"
 )
 _preferencia_moeda = re.compile(
+    r"(?:por favor,? )?"
     r"(?:(?:pode|poderia) (?:me dizer|me informar|consultar) )?"
     r"(?:(?:eu )?(?:prefiro|quero(?: (?:consultar|ver|saber))?|(?:consultar|ver|saber)|"
     r"qual(?: (?:e|esta))?|quanto (?:esta|ta|vale|custa)) )?"
-    r"(?:(?:a |uma )?cotacao d[aeo] )?(?:[oa] |em )?"
+    r"(?:(?:(?:a |uma )?cotacao|(?:o )?(?:valor|preco)) d[aeo] )?(?:[oa] |em )?"
     rf"(?P<moeda>{_padrao_moeda.pattern})(?: (?:hoje|agora|em reais))?(?:,? por favor)?"
 )
 _pedidos_combinados = re.compile(r"[;,]\s*|\s+(?:e|ou)\s+(?=(?:qual|quanto|quero|prefiro|consultar|ver|cotacao)\b)")
