@@ -1,0 +1,14 @@
+# Interface do atendimento
+
+Organizei a tela em torno da conversa. A marca do Banco Ágil e a identidade do assistente ficam no topo. O histórico e o campo de mensagem fazem parte da mesma área. Informações da sessão e dados fictícios ficam numa área secundária. [Interface](../app.py)
+
+## Decisões
+
+- **Área principal para a conversa.** Escolhi uma coluna dominante e uma área secundária que se reorganiza em telas estreitas. Uma barra lateral fixa daria espaço permanente ao contexto e reduziria a área do chat no celular. Uma coluna única em todas as larguras facilitaria o reflow e colocaria mais controles em sequência no desktop. [W3C · Reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow)
+- **Identificação de cada fala.** Escolhi distinguir a pessoa e o assistente com texto, alinhamento e contraste. Balões iguais simplificariam o componente. Uma diferença só de cor faria a leitura depender da percepção da paleta. Mantenho a mesma identidade pública durante Triagem, Crédito, Entrevista e Câmbio. [Fluent 2 · Acessibilidade](https://fluent2.microsoft.design/accessibility)
+- **Sugestões no começo e atalhos por contexto.** Escolhi oferecer perguntas públicas na abertura e mostrar ações bancárias com a sessão identificada. Uma abertura vazia daria mais espaço à digitação livre, com menos orientação. Um menu fixo tornaria as ações fáceis de encontrar e competiria com cada pergunta do fluxo. As sugestões usam o mesmo processamento de turnos. [Carbon AI Chat · Estrutura](https://chat.carbondesignsystem.com/tag/latest/docs/documents/Overview.html) · [Fluent 2 · Interação](https://fluent2.microsoft.design/content-engineering/design-interaction-behavior/)
+- **Elementos nativos do Streamlit e estilo próprio.** Escolhi manter o componente de mensagem, o compositor e os controles nativos. Um front em React permitiria controlar mais detalhes e pediria uma interface HTTP própria para sessão e turno. Adotar um componente de chat completo como Carbon manteria um padrão pronto e acrescentaria uma integração de front-end. Aqui, usei as referências como padrões de interação. Os estilos e a marca são do Banco Ágil. [Streamlit · Campo de mensagem](https://docs.streamlit.io/develop/api-reference/chat/st.chat_input)
+
+## Como modificar
+
+Em `app.py`, ajuste textos, estrutura e sugestões. Em `banco_agil/interface.css`, ajuste cores, espaçamento e adaptação às larguras. Para mudar a regra que decide quando uma ação é permitida, ajuste `banco_agil/fluxo.py` e confira os testes de autorização. Para revisar o visual, use o teclado e uma janela estreita. Confira se o foco está visível, se os controles principais têm área confortável para toque e se texto e mensagens longas continuam dentro da largura. [Estilos locais](../banco_agil/interface.css) · [W3C · Foco visível](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible) · [W3C · Tamanho de alvos](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum)

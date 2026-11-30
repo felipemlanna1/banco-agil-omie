@@ -92,3 +92,5 @@ O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisõ
 A [rastreabilidade da entrega](docs/rastreabilidade.md) relaciona as microtarefas aos critérios e explica como as versões são verificadas no GitHub.
 
 As [decisões de conversa e segurança](docs/conversa-segura.md) descrevem os controles da interface e os pontos de verificação.
+
+O [guia da interface](docs/interface.md) registra os padrões de chat, as decisões de layout e os pontos de revisão no desktop e no celular.
