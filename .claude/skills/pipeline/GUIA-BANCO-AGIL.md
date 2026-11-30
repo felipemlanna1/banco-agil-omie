@@ -36,4 +36,4 @@ O piloto comprova a integração no código existente. Rode `uv sync --locked`, 
 printf '%s\n' 'quero consultar meu limite' 'sair' | uv run --locked python -m banco_agil
 ```
 
-Confira na saída que o pedido de limite permanece na triagem e que `sair` retorna o encerramento. Vincule a gravação do cenário ao resultado e ao SHA dessa execução. Se o mecanismo disponível capturar a sessão do navegador sem interagir com o Banco Ágil, registre isso como verificação da infraestrutura de vídeo e deixe a evidência do comportamento pendente. Os dois vídeos de negócio ficam no `OMIE-08`, depois que os fluxos estiverem disponíveis.
+Confira na saída que o pedido de limite permanece na triagem e que `sair` retorna o encerramento. Vincule a gravação ao resultado e ao SHA dessa execução. Identifique o vídeo do piloto como reprodução do stdout real do terminal. Os vídeos que testam a interface da aplicação são produzidos nos cartões `OMIE-28`, `OMIE-29` e `OMIE-30`, depois que os fluxos estiverem disponíveis.
