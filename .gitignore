@@ -1,8 +1,12 @@
 /.venv/
 /.dados/
+/.streamlit/secrets.toml
 .env
 .env.*
 !.env.example
+*.gguf
+*.key
+*.pem
 __pycache__/
 /.pytest_cache/
 .DS_Store

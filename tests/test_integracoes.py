@@ -14,10 +14,13 @@ def test_reconhece_moedas_e_intencoes_localmente(monkeypatch):
     assert integracoes.identificar_intencao("cotação atual").moeda is None
 
 
-def test_interpretacao_opcional_usa_esquema_e_valida_saida(monkeypatch):
+@pytest.mark.parametrize("modelo", ["gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3-flash-preview"])
+def test_interpretacao_opcional_usa_esquema_e_valida_saida(monkeypatch, modelo):
     monkeypatch.setenv("GEMINI_API_KEY", "fixture-local")
+    monkeypatch.setenv("GEMINI_MODEL", modelo)
 
     def resposta(req, timeout):
+        assert req.full_url.endswith(f"/{modelo}:generateContent")
         corpo = json.loads(req.data)
         esquema = corpo["generationConfig"]["responseJsonSchema"]
         assert esquema["required"] == ["acao"]

@@ -87,11 +87,62 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Abertura.** Digite uma saudação ou pergunte quais serviços estão disponíveis. A mensagem fica no histórico e a resposta explica como o chat pode ajudar. Em seguida, peça seu limite e veja em que momento a identificação é necessária.
 - **Conversa.** Depois de autenticar, pergunte pelo limite e pela cotação na mesma frase. Escolha por onde começar. Para sair, use o botão ou escreva “Pode encerrar meu atendimento, por favor?”.
 - **Dados.** Use `BANCO_AGIL_DADOS_DIR` na interface para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível. Em caso de arquivo ausente na base existente, restaure a cópia de segurança ou escolha uma pasta nova para uma demonstração independente.
-- **Chaves opcionais.** Use `AWESOMEAPI_KEY` para autenticar sua conta de câmbio e `GEMINI_API_KEY` para habilitar a interpretação opcional. `GEMINI_MODEL` permite selecionar o modelo. A demonstração local pode ser feita sem essas chaves. O câmbio precisa de acesso à internet.
-- **Redação por IA.** Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL` conforme o [guia da conversa com IA](docs/ia-conversacional.md). A geração local pode ser demonstrada sem chave de API.
 - **Ambiente.** O Streamlit abre em `127.0.0.1` por padrão. Use os dados fictícios exibidos na interface.
 
 O GitHub Actions verifica Python com Ruff, aplica análise estática de segurança com Bandit e roda pytest. [Workflow](.github/workflows/qualidade.yml)
+
+### Chaves e modelos
+
+| Recurso | Configuração | Como trocar |
+| --- | --- | --- |
+| Redação da abertura, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | Inicie o `llama-server` com outro modelo GGUF de instrução, mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo](docs/ia-conversacional.md) |
+| Classificação opcional do pedido autenticado | Crie a sua própria chave no Google AI Studio e defina `GEMINI_API_KEY` no terminal. | Defina `GEMINI_MODEL`, por exemplo `gemini-3.5-flash-lite` ou `gemini-3.6-flash`. Escolha um modelo disponível para sua conta que aceite `generateContent` com saída estruturada. [Chave do Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Catálogo](https://ai.google.dev/gemini-api/docs/models) · [Saída estruturada](https://ai.google.dev/gemini-api/docs/structured-output) |
+| Câmbio | A AwesomeAPI precisa de acesso à internet. Se a sua conta exigir chave, exporte `AWESOMEAPI_KEY` no terminal. | O adaptador em `integracoes.py` valida moeda, valor e horário. |
+
+No Bash ou Zsh, digite a chave do Gemini de forma oculta. O valor entra no ambiente desse terminal, sem virar comando no histórico ou arquivo do projeto. Escolha o modelo antes de iniciar o app. Após parar o app, o último comando limpa as variáveis.
+
+```bash
+printf 'Cole sua chave do Gemini e pressione Enter: ' >&2
+IFS= read -r -s GEMINI_API_KEY
+printf '\n' >&2
+export GEMINI_API_KEY
+export GEMINI_MODEL=gemini-3.5-flash-lite
+uv run --locked streamlit run app.py
+unset GEMINI_API_KEY GEMINI_MODEL
+```
+
+Use a mesma leitura oculta para `AWESOMEAPI_KEY`, se necessário. Para habilitar a redação local junto com o Gemini, exporte `BANCO_AGIL_MODELO_LOCAL` após iniciar o servidor do modelo. Mantenha as credenciais fora do código, dos logs e dos comandos versionados. A pasta `.dados/` contém a base de trabalho e é ignorada pelo Git. O material versionado em `dados_exemplo/` contém apenas a semente fictícia.
+
+### Como avaliar o resultado da IA
+
+| Cenário | O que observar |
+| --- | --- |
+| **Redação local.** Em um novo atendimento, digite “Ola como estao as coisas?” e depois “Uai mas nem falei sobre isso”. | Resposta à saudação, reconhecimento da correção e referência à última troca. A interface indica **Última resposta · IA local**. Avalie o sentido, a concisão e o tom. |
+| **Regra de negócio.** Antes de informar os dados fictícios, escreva “Quero consultar meu limite”. | A triagem pede CPF e data e indica **regras do atendimento**. Depois de identificar-se, o limite vem da base de trabalho. Em uma base nova, o limite da demonstração é R$ 1.000,00. |
+| **Contingência.** Abra o app sem `BANCO_AGIL_MODELO_LOCAL` e repita a saudação. | O chat usa a resposta local e mantém disponíveis os fluxos de autenticação, crédito e câmbio. |
+| **Gemini.** Com a chave configurada, digite “Gostaria de conferir quanto posso usar do meu cartão.” depois de autenticar. | A categoria esperada é `consultar_limite`. A resposta visível é produzida pelas regras após o encaminhamento. O comando abaixo mede o classificador diretamente. |
+
+Para comparar dois modelos, repita os mesmos cenários em sessões novas. Registre a versão do modelo, quantos casos tiveram o sentido esperado, quantos entraram em contingência e o tempo entre envio e resposta. Para a classificação, compare a ação retornada com a esperada. O comando usa somente uma frase sintética e imprime a categoria e a latência.
+
+```bash
+uv run --locked python - <<'PY'
+import os
+from time import perf_counter
+from banco_agil.integracoes import identificar_intencao, interpretar_localmente
+
+if not os.getenv("GEMINI_API_KEY"):
+    raise SystemExit("Configure GEMINI_API_KEY antes deste teste.")
+
+frase = "Gostaria de conferir quanto posso usar do meu cartão."
+assert interpretar_localmente(frase) is None
+inicio = perf_counter()
+acao = identificar_intencao(frase).acao
+print(f"Esperada: consultar_limite | Obtida: {acao} | {(perf_counter() - inicio) * 1000:.0f} ms")
+raise SystemExit(acao != "consultar_limite")
+PY
+```
+
+O comando de avaliação do Gemini deve ser executado em outro terminal com as mesmas variáveis ou antes de iniciar o app. A suíte padrão funciona sem chave. Ela simula o contrato do Gemini e testa o grafo para segurança e contingência. Teste o modelo de redação com o servidor ativo para avaliar a resposta real.
 
 O [diário da etapa inicial](docs/etapa-01-base.md) explica as primeiras decisões em primeira pessoa. O [roteiro de evidências](.claude/skills/pipeline/EVIDENCIA-POR-CRITERIO.md) descreve os requisitos que orientaram a revisão.
 
