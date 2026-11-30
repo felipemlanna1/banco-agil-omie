@@ -2,6 +2,8 @@
 
 Leia o [contrato de engenharia](CONTRATO-DO-PROJETO.md) e a [matriz de aceite](ACEITE-OMIE.md) antes de executar qualquer fase. Eles valem para os quatro papéis e definem a evidência e a condição de saída de cada um.
 
+Siga também o [protocolo de vídeo por critério](EVIDENCIA-POR-CRITERIO.md). Análise, QA e revisão usam os mesmos IDs aprovados no cartão.
+
 ## Caminho de um cartão
 
 | Fase | Perfil | Entrada | Relatório |
