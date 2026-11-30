@@ -13,7 +13,6 @@ from banco_agil.integracoes import (
     CotacaoIndisponivel,
     Intencao as IntencaoLocal,
     consultar_cotacao,
-    extrair_moeda,
     extrair_preferencia_de_moeda,
     identificar_intencao,
     interpretar_localmente,
@@ -32,6 +31,7 @@ from banco_agil.linguagem import (
 from banco_agil.negocio import (
     BancoCsv,
     DadosIndisponiveis,
+    ScoreAlterado,
     calcular_score,
     normalizar_cpf,
     normalizar_nascimento,
@@ -68,6 +68,7 @@ class Sessao(TypedDict, total=False):
     cpf_candidato: str
     cpf: str
     limite_pendente: Decimal
+    score_pendente: int
     renda: Decimal
     emprego: str
     despesas: Decimal
@@ -134,16 +135,24 @@ class Atualizacao(TypedDict, total=False):
 
 
 MAIS_OPCOES = "Você pode consultar o limite, solicitar um aumento ou pedir uma cotação. Como posso ajudar?"
+LIMITE_MENSAGEM = 2_000
 PERGUNTA_NASCIMENTO = "Agora informe sua data de nascimento, no formato DD/MM/AAAA."
 PERGUNTA_VALOR = "Qual limite total você gostaria de ter? Informe o valor em reais, por exemplo R$ 3.000,00."
 PERGUNTA_MOEDA = "Qual moeda deseja consultar em reais? Por exemplo, dólar (USD), euro (EUR) ou libra (GBP)."
 ERRO_BASE = "Não consegui acessar os dados agora. Você pode tentar novamente em instantes ou digitar 'sair'."
 PEDIDO_DE_SAIDA = re.compile(
     r"(?:(?:por favor|obrigad[oa]),? )?"
+    r"(?:"
     r"(?:(?:quero|gostaria de|preciso|pode|podemos|vamos) )?"
+    r"(?:"
     r"(?:sair|encerrar|encerre|terminar|termine|finalizar|finalize|fechar|feche|tchau|ate logo)"
-    r"(?: (?:o |a |do |da )?(?:atendimento|conversa|sessao))?"
+    r"(?: (?:o |a |do |da |meu |minha |este |esta |esse |essa )?(?:atendimento|conversa|sessao))?"
     r"(?: (?:agora|por aqui))?"
+    r"|parar (?:por aqui|(?:o |a |meu |minha |este |esta )?(?:atendimento|conversa|sessao))"
+    r")"
+    r"|(?:eu )?nao (?:quero|desejo|pretendo) (?:continuar|seguir) (?:com )?"
+    r"(?:o |a |meu |minha |este |esta |esse |essa )?(?:atendimento|conversa|sessao)"
+    r")"
     r"(?:,? (?:por favor|obrigad[oa]))?"
 )
 DESISTENCIA_CAMBIO = re.compile(
@@ -268,16 +277,19 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         if intencao.acao == "esclarecer" or (intencao.acao == "desconhecida" and pendentes):
             opcoes = getattr(intencao, "opcoes", ()) or pendentes
             if not opcoes:
-                return avancar(Fase.TRIAGEM, livre, f"Posso ajudar com a sua conta. {MAIS_OPCOES}")
+                return avancar(Fase.TRIAGEM, livre, "Posso ajudar com a sua conta. Qual serviço você quer usar?")
             escolhas = " ou ".join(f"{i}) {ACOES_CLIENTE[acao]}" for i, acao in enumerate(opcoes, 1))
             moeda = intencao.moeda or sessao.get("moeda_mencionada")
+            pergunta = f"Por onde você quer começar? {escolhas}."
+            if texto in ESCOLHAS and ESCOLHAS[texto] >= len(opcoes):
+                pergunta = f"Essa opção não está na lista. {pergunta}"
             return avancar(Fase.TRIAGEM, {**livre, "opcoes_pendentes": opcoes, "moeda_mencionada": moeda},
-                           f"Por onde você quer começar? {escolhas}.")
+                           pergunta)
         if intencao.acao in {"consultar_limite", "solicitar_aumento"}:
             return {"destino": "credito", "acao": intencao.acao, "contexto": livre}
         if intencao.acao == "cambio":
             return {"destino": "cambio", "acao": intencao.acao, "moeda": intencao.moeda, "contexto": livre}
-        return avancar(Fase.TRIAGEM, sessao, f"Ainda não identifiquei o que você precisa. {MAIS_OPCOES}")
+        return avancar(Fase.TRIAGEM, sessao, "Ainda não identifiquei o que você precisa. Como posso ajudar? Você pode dizer, por exemplo, ‘quero saber meu limite’.")
 
     if sessao.get("etapa") == Etapa.NASCIMENTO and sessao.get("cpf_candidato"):
         if CORRIGIR_CPF.fullmatch(texto):
@@ -286,7 +298,7 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         try:
             nascimento = normalizar_nascimento(re.sub(r"^(?:eu nasci em|minha data de nascimento e|nasci em) ", "", texto))
         except ValueError:
-            return avancar(Fase.TRIAGEM, sessao, f"Essa data não parece válida. {PERGUNTA_NASCIMENTO}")
+            return avancar(Fase.TRIAGEM, sessao, "Essa data não parece válida. Pode conferir o dia, o mês e o ano e enviar no formato DD/MM/AAAA?")
         cpf = sessao["cpf_candidato"]
         try:
             autenticado = ferramentas.banco.autenticar(cpf, nascimento)
@@ -318,7 +330,15 @@ def registrar_pedido(estado: EstadoTurno, banco: BancoCsv, valor: Decimal) -> At
     sessao = estado["contexto"]
     livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
     try:
-        pedido = banco.solicitar_aumento(sessao["cpf"], valor)
+        if sessao.get("etapa") == Etapa.REANALISE and "score_pendente" in sessao:
+            pedido = banco.solicitar_aumento(sessao["cpf"], valor, score_esperado=sessao["score_pendente"])
+        else:
+            pedido = banco.solicitar_aumento(sessao["cpf"], valor)
+    except ScoreAlterado as erro:
+        return avancar(
+            Fase.CREDITO, {**sessao, "score_pendente": erro.score_atual},
+            f"Seu score mudou para {erro.score_atual} desde a última pergunta. Quer reanalisar o pedido de {reais(valor)} com esse score? Responda sim ou não.",
+        )
     except ValueError:
         return avancar(Fase.CREDITO, {**livre, "etapa": Etapa.VALOR}, "O valor precisa ser maior que o limite vigente. Qual será o novo limite total?")
     except DadosIndisponiveis:
@@ -341,13 +361,14 @@ def responder_credito(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         try:
             valor = valor_na_etapa(mensagem, "valor")
         except ValueError:
-            return avancar(Fase.CREDITO, sessao, f"Não consegui interpretar o valor. {PERGUNTA_VALOR}")
+            return avancar(Fase.CREDITO, sessao, "Não consegui interpretar o valor. Pode informar só o novo limite em reais, como R$ 3.000,00?")
         return registrar_pedido(estado, banco, valor)
 
     if etapa in {Etapa.CONVITE, Etapa.REANALISE}:
         escolha = resposta_sim_nao(mensagem, etapa)
         if escolha is None:
-            return avancar(Fase.CREDITO, sessao, "Responda sim para continuar ou não para voltar às opções.")
+            assunto = "da entrevista" if etapa == Etapa.CONVITE else "da reanálise"
+            return avancar(Fase.CREDITO, sessao, f"Preciso da sua confirmação antes {assunto}. Responda sim para continuar ou não para voltar às opções.")
         if not escolha:
             return avancar(Fase.CREDITO, {"cpf": sessao["cpf"], "etapa": Etapa.ASSUNTO}, f"Tudo bem. {MAIS_OPCOES}")
         if etapa == Etapa.CONVITE:
@@ -392,7 +413,10 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
             runtime.context.banco.atualizar_score(sessao["cpf"], score)
             limite = sessao["limite_pendente"]
             return avancar(
-                Fase.CREDITO, {"cpf": sessao["cpf"], "etapa": Etapa.REANALISE, "limite_pendente": limite},
+                Fase.CREDITO, {
+                    "cpf": sessao["cpf"], "etapa": Etapa.REANALISE,
+                    "limite_pendente": limite, "score_pendente": score,
+                },
                 f"Entrevista concluída. Seu score foi atualizado para {score}. Quer reanalisar o pedido de {reais(limite)} com o novo score? Responda sim ou não.",
             )
     except ValueError:
@@ -414,15 +438,12 @@ def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atua
         texto = texto_simples(mensagem)
         if DESISTENCIA_CAMBIO.fullmatch(texto):
             livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
-            return avancar(Fase.TRIAGEM, livre, f"Tudo bem. {MAIS_OPCOES}")
+            return avancar(Fase.TRIAGEM, livre, "Tudo bem, deixamos o câmbio de lado. Como posso ajudar?")
         preferencia = texto_apos_recusa(texto)
-        if preferencia == texto:
-            moeda = extrair_moeda(texto)
-        else:
-            moeda = extrair_preferencia_de_moeda(preferencia) if preferencia is not None else None
-            if moeda is None:
-                pergunta = "Tudo bem. Qual moeda você prefere consultar? Para voltar às opções, diga 'mudar de assunto'."
-                return avancar(Fase.CAMBIO, espera_moeda, pergunta)
+        moeda = extrair_preferencia_de_moeda(preferencia) if preferencia is not None else None
+        if preferencia != texto and moeda is None:
+            pergunta = "Tudo bem, deixamos essa cotação de lado. Qual moeda você prefere consultar? Para voltar às opções, diga 'mudar de assunto'."
+            return avancar(Fase.CAMBIO, espera_moeda, pergunta)
     if moeda is None:
         alternativas = moedas_na_mensagem(mensagem)
         if len(alternativas) > 1:
@@ -431,7 +452,7 @@ def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atua
     try:
         cotacao = runtime.context.cotar(moeda)
     except (CotacaoIndisponivel, ValueError):
-        return avancar(Fase.CAMBIO, espera_moeda, f"A cotação dessa moeda está indisponível no momento. {PERGUNTA_MOEDA}")
+        return avancar(Fase.CAMBIO, espera_moeda, "A cotação dessa moeda está indisponível no momento. Qual moeda quer consultar enquanto isso?")
     encerrado = encerrar_atendimento(estado)
     encerrado["resposta"] = (
         f"Cotação de {cotacao.par}: {brl_cotacao(cotacao.valor)} por unidade. "
@@ -470,6 +491,14 @@ def processar_turno(
 ) -> ResultadoTurno:
     """Processa uma mensagem sem compartilhar contexto com outras conversas."""
     sessao = cast(Sessao, dict(contexto or {"etapa": Etapa.CPF}))
+    if len(mensagem) > LIMITE_MENSAGEM:
+        if fase != Fase.ENCERRADO and sessao.get("etapa") != Etapa.ENCERRADO:
+            return {
+                "fase": fase,
+                "resposta": f"Sua mensagem passou de {LIMITE_MENSAGEM} caracteres. Envie uma mensagem mais curta.",
+                "contexto": sessao,
+            }
+        mensagem = ""
     ferramentas = Ferramentas(banco or BancoCsv(PASTA_DADOS), classificador or identificar_intencao, cotar or consultar_cotacao)
     resultado = _grafo.invoke({"mensagem": mensagem, "fase": fase, "contexto": sessao}, context=ferramentas)
     return {"fase": resultado["fase"], "resposta": resultado["resposta"], "contexto": resultado["contexto"]}

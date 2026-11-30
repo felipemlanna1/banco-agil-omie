@@ -1,8 +1,8 @@
 import csv
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
@@ -123,6 +123,30 @@ def test_entrevista_persiste_score_e_nova_analise_preserva_recusa(banco: BancoCs
     assert all(pedido["cpf_cliente"] == CPF_DEMO for pedido in pedidos)
     clientes = ler_csv(tmp_path / "clientes.csv")
     assert next(cliente["score"] for cliente in clientes if cliente["cpf"] == CPF_DEMO) == "570"
+
+
+def test_solicita_nova_confirmacao_se_score_mudar_entre_entrevista_e_reanalise(banco: BancoCsv, tmp_path: Path):
+    entrevista = conversa(banco, [
+        CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite", "3000", "sim", "6000", "formal", "2000", "1", "não",
+    ])[-1]
+    assert "570" in entrevista["resposta"]
+    banco.atualizar_score(CPF_DEMO, 350)
+    inicial = ler_csv(tmp_path / "solicitacoes_aumento_limite.csv")
+
+    revisada = processar_turno(
+        mensagem="sim", fase=entrevista["fase"], contexto=entrevista["contexto"], banco=banco,
+    )
+    assert revisada["contexto"]["etapa"] == Etapa.REANALISE
+    assert "score mudou para 350" in revisada["resposta"]
+    assert ler_csv(tmp_path / "solicitacoes_aumento_limite.csv") == inicial
+
+    reanalise = processar_turno(
+        mensagem="sim", fase=revisada["fase"], contexto=revisada["contexto"], banco=banco,
+    )
+    assert "rejeitado" in reanalise["resposta"]
+    assert [pedido["status_pedido"] for pedido in ler_csv(tmp_path / "solicitacoes_aumento_limite.csv")] == [
+        "rejeitado", "rejeitado",
+    ]
 
 
 def test_recusar_entrevista_preserva_score_e_oferece_novo_assunto(banco: BancoCsv, tmp_path: Path):

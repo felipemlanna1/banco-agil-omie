@@ -19,12 +19,14 @@ def test_interpretacao_opcional_usa_esquema_e_valida_saida(monkeypatch):
 
     def resposta(req, timeout):
         corpo = json.loads(req.data)
-        assert corpo["generationConfig"]["responseJsonSchema"]["required"] == ["acao", "moeda"]
+        esquema = corpo["generationConfig"]["responseJsonSchema"]
+        assert esquema["required"] == ["acao"]
+        assert list(esquema["properties"]) == ["acao"]
         assert timeout == 5
         return {"candidates": [{"content": {"parts": [{"text": '{"acao":"cambio","moeda":"USD"}'}]}}]}
 
     monkeypatch.setattr(integracoes, "_ler_json", resposta)
-    assert integracoes.identificar_intencao("Quanto vale o dinheiro dos Estados Unidos?").moeda == "USD"
+    assert integracoes.identificar_intencao("Quanto vale o dinheiro dos Estados Unidos?") == integracoes.Intencao("cambio")
 
 
 def test_interpretacao_protege_dados_e_trata_falha(monkeypatch):
@@ -56,6 +58,14 @@ def test_cotacao_interpreta_resposta_com_horario(monkeypatch):
 
 @pytest.mark.parametrize("retorno", ({}, {"USDBRL": {"code": "USD", "codein": "BRL", "bid": "NaN"}}))
 def test_cotacao_rejeita_payload_invalido(monkeypatch, retorno):
+    monkeypatch.setattr(integracoes, "_ler_json", lambda *_: retorno)
+    with pytest.raises(integracoes.CotacaoIndisponivel):
+        integracoes.consultar_cotacao("USD")
+
+
+@pytest.mark.parametrize("taxa", ["0", "-1", "1E+100000000", "1E-100000000", "1." + "2" * 64])
+def test_cotacao_rejeita_taxa_fora_da_faixa_ou_precisao(monkeypatch, taxa):
+    retorno = {"USDBRL": {"code": "USD", "codein": "BRL", "bid": taxa, "timestamp": "1618315045"}}
     monkeypatch.setattr(integracoes, "_ler_json", lambda *_: retorno)
     with pytest.raises(integracoes.CotacaoIndisponivel):
         integracoes.consultar_cotacao("USD")

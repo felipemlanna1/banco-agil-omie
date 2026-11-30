@@ -1,0 +1,138 @@
+from decimal import Decimal
+
+import pytest
+
+from banco_agil import integracoes
+from banco_agil.fluxo import LIMITE_MENSAGEM, Etapa, Fase, processar_turno
+from banco_agil.integracoes import Cotacao
+
+CPF = "01234567899"
+ESTADOS = (
+    (Fase.TRIAGEM, {"etapa": Etapa.NASCIMENTO, "cpf_candidato": CPF}),
+    (Fase.CREDITO, {"etapa": Etapa.VALOR, "cpf": CPF}),
+    (Fase.ENTREVISTA, {"etapa": Etapa.DIVIDAS, "cpf": CPF}),
+    (Fase.CAMBIO, {"etapa": Etapa.MOEDA, "cpf": CPF}),
+)
+
+
+def sem_ferramenta(*_argumentos):
+    pytest.fail("O turno chamou uma ferramenta indevidamente.")
+
+
+class BancoProtegido:
+    def __getattr__(self, _nome):
+        pytest.fail("O turno tentou acessar a base indevidamente.")
+
+
+def test_mensagem_acima_do_limite_preserva_a_etapa():
+    fase, contexto = ESTADOS[1]
+    turno = processar_turno(
+        mensagem="a" * (LIMITE_MENSAGEM + 1), fase=fase, contexto=contexto,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert turno["fase"] == fase
+    assert turno["contexto"] == contexto
+    assert "mensagem mais curta" in turno["resposta"]
+
+
+def test_classificador_opcional_abre_pergunta_sem_escolher_moeda(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "token-de-teste")
+    resposta = {"candidates": [{"content": {"parts": [{"text": '{"acao":"cambio","moeda":"USD"}'}]}}]}
+    monkeypatch.setattr(integracoes, "_ler_json", lambda *_: resposta)
+    turno = processar_turno(
+        mensagem="Quanto vale o dinheiro dos Estados Unidos?",
+        contexto={"cpf": CPF, "etapa": Etapa.ASSUNTO},
+        banco=BancoProtegido(), cotar=sem_ferramenta,
+    )
+    assert turno["fase"] == Fase.CAMBIO
+    assert turno["contexto"]["etapa"] == Etapa.MOEDA
+    assert "Qual moeda" in turno["resposta"]
+
+
+@pytest.mark.parametrize("fase,contexto", ESTADOS)
+@pytest.mark.parametrize("despedida", [
+    "Pode encerrar meu atendimento, por favor?",
+    "Quero encerrar esta conversa",
+    "Quero parar por aqui",
+    "Não quero continuar o atendimento",
+])
+def test_pedido_de_encerramento_em_qualquer_papel(fase, contexto, despedida):
+    banco = BancoProtegido()
+    fechado = processar_turno(
+        mensagem=despedida, fase=fase, contexto=contexto,
+        banco=banco, classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+
+    assert fechado["fase"] == Fase.ENCERRADO
+    assert fechado["contexto"] == {"etapa": Etapa.ENCERRADO}
+    assert fechado["resposta"] == "Atendimento encerrado. Até logo!"
+
+    posterior = processar_turno(
+        mensagem="Agora consulte o dólar", fase=fechado["fase"], contexto=fechado["contexto"],
+        banco=banco, classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert posterior["fase"] == Fase.ENCERRADO
+    assert posterior["contexto"] == fechado["contexto"]
+
+
+@pytest.mark.parametrize("mensagem", ["Não quero encerrar esta conversa", "Não quero parar por aqui"])
+def test_negacao_de_encerramento_preserva_a_etapa(mensagem):
+    fase, contexto = ESTADOS[-1]
+    turno = processar_turno(mensagem=mensagem, fase=fase, contexto=contexto, banco=BancoProtegido(), cotar=sem_ferramenta)
+    assert turno["fase"] == fase
+    assert turno["contexto"] == contexto
+
+
+@pytest.mark.parametrize("mensagem", ["Deixa pra lá.", "Quero mudar de assunto."])
+def test_cancelar_cambio_volta_aos_assuntos_com_a_sessao_autenticada(mensagem):
+    fase, contexto = ESTADOS[-1]
+    turno = processar_turno(
+        mensagem=mensagem, fase=fase, contexto=contexto,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert turno["fase"] == Fase.TRIAGEM
+    assert turno["contexto"] == {"cpf": CPF, "etapa": Etapa.ASSUNTO}
+
+
+@pytest.mark.parametrize("fase,etapa", [(Fase.TRIAGEM, Etapa.ASSUNTO), (Fase.CAMBIO, Etapa.MOEDA)])
+@pytest.mark.parametrize("frase", [
+    "Sem cotação do euro, por favor.",
+    "O euro não me interessa.",
+    "Nas férias eu usei euro.",
+    "A cotação do euro estava alta ontem.",
+    "Não quero o euro, só o dólar se baixar.",
+])
+def test_negacao_ou_mencao_de_moeda_nao_dispara_cotacao(monkeypatch, fase, etapa, frase):
+    monkeypatch.setenv("GEMINI_API_KEY", "token-de-teste")
+    monkeypatch.setattr(integracoes, "_ler_json", sem_ferramenta)
+    turno = processar_turno(
+        mensagem=frase, fase=fase, contexto={"cpf": CPF, "etapa": etapa},
+        banco=BancoProtegido(), cotar=sem_ferramenta,
+    )
+    assert turno["fase"] != Fase.ENCERRADO
+    assert turno["contexto"]["cpf"] == CPF
+
+
+@pytest.mark.parametrize("fase,etapa", [(Fase.TRIAGEM, Etapa.ASSUNTO), (Fase.CAMBIO, Etapa.MOEDA)])
+@pytest.mark.parametrize("frase,esperada", [
+    ("USD", "USD"), ("Prefiro dólar canadense.", "CAD"),
+    ("Quanto vale o euro hoje?", "EUR"), ("Qual é a cotação do euro?", "EUR"),
+    ("Qual a cotação da libra?", "GBP"), ("Pode me dizer quanto tá o dólar?", "USD"),
+    ("O euro não me interessa, prefiro dólar.", "USD"),
+    ("Não quero o euro, só o dólar.", "USD"),
+    ("Quero consultar a cotação do dólar", "USD"),
+])
+def test_pedido_explicito_ou_preferencia_substituta_dispara_so_a_moeda_escolhida(fase, etapa, frase, esperada):
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return Cotacao(f"{moeda}/BRL", Decimal("6"), "horário de teste", "sentinela")
+
+    turno = processar_turno(
+        mensagem=frase, fase=fase, contexto={"cpf": CPF, "etapa": etapa},
+        banco=BancoProtegido(), cotar=cotar,
+    )
+    assert chamadas == [esperada]
+    assert f"{esperada}/BRL" in turno["resposta"]
+    assert turno["fase"] == Fase.ENCERRADO

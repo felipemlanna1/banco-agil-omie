@@ -221,7 +221,7 @@ def test_fallback_opcional_recebe_vocabulario_controlado_sem_texto_arbitrario(mo
     assert recebidas == []
 
     resultado = integracoes.identificar_intencao("Quanto vale o dinheiro dos Estados Unidos, Jujubetano?")
-    assert resultado.moeda == "USD"
+    assert resultado == integracoes.Intencao("cambio")
     assert recebidas == ["quanto vale o dinheiro dos estados unidos"]
 
 
