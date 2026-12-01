@@ -125,6 +125,9 @@ O GitHub Actions verifica Python com Ruff, aplica análise estática de seguran�
 
 ### Chaves e modelos
 
+**Como integrar** — Inicie o `llama-server` em `127.0.0.1:8566` e use o mesmo `--alias` em `BANCO_AGIL_MODELO_LOCAL`. Para classificação com Gemini, configure `GEMINI_API_KEY` e `GEMINI_MODEL`. [Comandos](docs/ia-conversacional.md#executar-com-o-mesmo-modelo)<br>
+**Modelos testados no Mac M4** — Qwen3 4B (9,22 s de mediana, 6/8 turnos com IA) · Qwen3.5 2B (7,33 s, 5/8, uma resposta fora do escopo). Para a demonstração, escolha o 4B.
+
 | Recurso | Configuração | Como trocar |
 | --- | --- | --- |
 | Interpretação e redação local, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | Para experimentar outro modelo GGUF, mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo e comparação anterior](docs/ia-conversacional.md#comparação-de-modelos) |
