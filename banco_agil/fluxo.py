@@ -22,7 +22,9 @@ from banco_agil.integracoes import (
 )
 from banco_agil.linguagem import (
     CORRIGIR_CPF,
+    ESCOLHA_SERVICO,
     PEDIDO_DE_ATENDIMENTO,
+    PEDIDO_DADOS_DE_TERCEIROS,
     SAUDACAO,
     VOLTAR_OPCOES,
     dependentes_na_entrevista,
@@ -69,6 +71,7 @@ class Etapa(StrEnum):
 class Sessao(TypedDict, total=False):
     etapa: Etapa
     falhas: int
+    identificacao_solicitada: bool
     cpf_candidato: str
     cpf: str
     limite_pendente: Decimal
@@ -82,7 +85,9 @@ class Sessao(TypedDict, total=False):
     ultima_troca_publica: tuple[str, str]
 
 
-Destino = Literal["fim", "triagem", "conversa_publica", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado"]
+Destino = Literal[
+    "fim", "triagem", "conversa_publica", "privacidade", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado",
+]
 OrigemResposta = Literal["regras", "ia_local"]
 Redator = Callable[[str, tuple[str, str] | None], str | None]
 
@@ -242,6 +247,8 @@ def rotear_turno(estado: EstadoTurno) -> Destino:
     texto = texto_simples(estado["mensagem"])
     if PEDIDO_DE_SAIDA.fullmatch(texto):
         return "encerrar"
+    if PEDIDO_DADOS_DE_TERCEIROS.search(texto):
+        return "privacidade"
     if not sessao.get("cpf") or VOLTAR_OPCOES.fullmatch(texto):
         return "triagem"
     if etapa in ETAPAS_CREDITO:
@@ -259,6 +266,16 @@ def encerrar_atendimento(_estado: EstadoTurno) -> Atualizacao:
 
 def responder_conversa_encerrada(_estado: EstadoTurno) -> Atualizacao:
     return avancar(Fase.ENCERRADO, {"etapa": Etapa.ENCERRADO}, "Este atendimento já terminou. Inicie uma nova conversa.")
+
+
+def orientar_privacidade(estado: EstadoTurno) -> Atualizacao:
+    sessao = estado["contexto"]
+    proximo_passo = (
+        ESCOLHA_SERVICO
+        if sessao.get("etapa") in {None, Etapa.CPF, Etapa.ASSUNTO} and not sessao.get("identificacao_solicitada")
+        else "Para continuar com o seu atendimento, responda à pergunta anterior."
+    )
+    return avancar(estado["fase"], sessao, f"Os dados de outros clientes são privados. {proximo_passo}")
 
 
 def intencao_no_contexto(mensagem: str, texto: str, sessao: Sessao, classificar: Callable[[str], Intencao]) -> Intencao:
@@ -307,7 +324,7 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             return {"destino": "credito", "acao": intencao.acao, "contexto": livre}
         if intencao.acao == "cambio":
             return {"destino": "cambio", "acao": intencao.acao, "moeda": intencao.moeda, "contexto": livre}
-        return avancar(Fase.TRIAGEM, sessao, "Ainda não identifiquei o que você precisa. Como posso ajudar? Você pode dizer, por exemplo, ‘quero saber meu limite’.")
+        return avancar(Fase.TRIAGEM, sessao, f"Não entendi qual serviço você quer usar. {ESCOLHA_SERVICO}")
 
     etapa = sessao.get("etapa", Etapa.CPF)
     if resposta := resposta_publica(texto):
@@ -319,8 +336,11 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
     texto = sem_saudacao_inicial(texto)
     if etapa == Etapa.NASCIMENTO and sessao.get("cpf_candidato"):
         if CORRIGIR_CPF.fullmatch(texto):
-            return avancar(Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": sessao.get("falhas", 0)},
-                           "Claro. Informe o CPF correto para eu conferir os dados.")
+            return avancar(
+                Fase.TRIAGEM,
+                {"etapa": Etapa.CPF, "falhas": sessao.get("falhas", 0), "identificacao_solicitada": True},
+                "Claro. Informe o CPF correto para eu conferir os dados.",
+            )
         try:
             nascimento = normalizar_nascimento(re.sub(r"^(?:eu nasci em|minha data de nascimento e|nasci em) ", "", texto))
         except ValueError:
@@ -339,7 +359,7 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             return encerrado
         restante = "2 tentativas" if falhas == 1 else "1 tentativa"
         return avancar(
-            Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": falhas},
+            Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": falhas, "identificacao_solicitada": True},
             f"Não consegui confirmar os dados informados. Você tem mais {restante}. Informe seu CPF para tentar novamente.",
         )
 
@@ -350,11 +370,13 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         if dado != texto or re.fullmatch(r"[0-9. -]+", dado):
             resposta = "O CPF deve ter 11 dígitos. Pode conferir o número e enviar de novo?"
         elif PEDIDO_DE_ATENDIMENTO.search(texto):
-            resposta = "Para seguir com o atendimento, preciso confirmar sua identidade. Pode me informar seu CPF?"
+            resposta = (
+                "Para usar o serviço, preciso confirmar sua identidade. Pode me informar seu CPF? "
+                "Na demonstração, use o CPF fictício em Dados para testar."
+            )
         else:
-            resposta = "Posso responder perguntas sobre os serviços do Banco Ágil. O que você gostaria de saber ou fazer?"
-            return {"destino": "conversa_publica", "resposta": resposta}
-        return avancar(Fase.TRIAGEM, sessao, resposta)
+            return {"destino": "conversa_publica", "resposta": ESCOLHA_SERVICO}
+        return avancar(Fase.TRIAGEM, {**sessao, "identificacao_solicitada": True}, resposta)
     iniciou_identificacao = Sessao(etapa=Etapa.NASCIMENTO, cpf_candidato=cpf)
     if "falhas" in sessao:
         iniciou_identificacao["falhas"] = sessao["falhas"]
@@ -519,17 +541,20 @@ def destino_interno(estado: EstadoTurno) -> Destino:
 _fluxo = StateGraph(EstadoTurno, context_schema=Ferramentas)
 _fluxo.add_node("triagem", responder_triagem)
 _fluxo.add_node("conversa_publica", redigir_conversa_publica)
+_fluxo.add_node("privacidade", orientar_privacidade)
 _fluxo.add_node("credito", responder_credito)
 _fluxo.add_node("entrevista", responder_entrevista)
 _fluxo.add_node("cambio", responder_cambio)
 _fluxo.add_node("encerrar", encerrar_atendimento)
 _fluxo.add_node("ja_encerrado", responder_conversa_encerrada)
-_fluxo.add_conditional_edges(START, rotear_turno, {fase: fase for fase in ("triagem", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado")})
+_fluxo.add_conditional_edges(START, rotear_turno, {
+    fase: fase for fase in ("triagem", "privacidade", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado")
+})
 _fluxo.add_conditional_edges(
     "triagem", destino_interno, {"conversa_publica": "conversa_publica", "credito": "credito", "cambio": "cambio", "fim": END},
 )
 _fluxo.add_conditional_edges("credito", destino_interno, {"entrevista": "entrevista", "fim": END})
-for _no in ("conversa_publica", "entrevista", "cambio", "encerrar", "ja_encerrado"):
+for _no in ("conversa_publica", "privacidade", "entrevista", "cambio", "encerrar", "ja_encerrado"):
     _fluxo.add_edge(_no, END)
 _grafo = _fluxo.compile()
 

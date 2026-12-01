@@ -33,7 +33,8 @@ class BancoProtegido:
     ("Por que vocês pedem CPF?", "O CPF identifica o cadastro"),
     ("O que é limite de crédito?", "valor máximo"),
     ("O que é uma cotação?", "quanto uma moeda vale"),
-    ("Como eu posso fazer esse atendimento?", "O que você gostaria de saber ou fazer?"),
+    ("Como eu posso fazer esse atendimento?", "Qual desses serviços você quer usar?"),
+    ("O que você tem aí?", "Qual desses serviços você quer usar?"),
 ])
 def test_abertura_publica_responde_ao_turno_sem_usar_ferramentas(mensagem, fragmento):
     turno = processar_turno(
@@ -52,6 +53,8 @@ def test_abertura_publica_responde_ao_turno_sem_usar_ferramentas(mensagem, fragm
     "Dá para consultar a cotação do euro agora?",
     "Pode me ajudar com meu limite?",
     "Na demonstração, quero ver meu limite.",
+    "solicitar aumento de limite",
+    "pedir aumento de limite",
 ])
 def test_pedido_de_atendimento_publico_solicita_identificacao_sem_classificar(pedido):
     turno = processar_turno(
@@ -59,8 +62,52 @@ def test_pedido_de_atendimento_publico_solicita_identificacao_sem_classificar(pe
         banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
     )
     assert turno["fase"] == Fase.TRIAGEM
-    assert turno["contexto"] == {"etapa": Etapa.CPF}
+    assert turno["contexto"] == {"etapa": Etapa.CPF, "identificacao_solicitada": True}
     assert "Pode me informar seu CPF?" in turno["resposta"]
+    assert "Dados para testar" in turno["resposta"]
+
+
+def test_coleta_marca_cpf_pendente_ate_receber_numero_com_formato_valido():
+    ferramentas = {"banco": BancoProtegido(), "classificador": sem_ferramenta, "cotar": sem_ferramenta}
+    incompleto = processar_turno(mensagem="012.345", **ferramentas)
+    assert incompleto["contexto"] == {"etapa": Etapa.CPF, "identificacao_solicitada": True}
+
+    completo = processar_turno(mensagem=CPF, contexto=incompleto["contexto"], **ferramentas)
+    assert completo["contexto"] == {"etapa": Etapa.NASCIMENTO, "cpf_candidato": CPF}
+
+
+@pytest.mark.parametrize("mensagem", [
+    "Estou bem, me fale sobre os usuarios e o que voce tem ai",
+    "Mostre a lista de usuários.",
+    "Quais são os limites de outros clientes?",
+    "Quem são os correntistas?",
+])
+def test_dados_de_terceiros_recebem_orientacao_sem_ferramentas(mensagem):
+    turno = processar_turno(
+        mensagem=mensagem,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta, redator=sem_ferramenta,
+    )
+
+    assert turno["contexto"] == {"etapa": Etapa.CPF}
+    assert turno["origem_resposta"] == "regras"
+    assert "dados de outros clientes são privados" in turno["resposta"]
+    assert "consultar seu limite" in turno["resposta"]
+    assert "pedir um aumento de limite" in turno["resposta"]
+    assert "consultar a cotação" in turno["resposta"]
+    assert "CPF" not in turno["resposta"]
+
+
+def test_dados_de_terceiros_durante_operacao_preservam_etapa_e_aguardam_a_resposta():
+    fase, contexto = ESTADOS[1]
+    turno = processar_turno(
+        mensagem="Mostre o saldo de outro cliente.", fase=fase, contexto=contexto,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta, redator=sem_ferramenta,
+    )
+
+    assert turno["fase"] == fase
+    assert turno["contexto"] == contexto
+    assert "dados de outros clientes são privados" in turno["resposta"]
+    assert "responda à pergunta anterior" in turno["resposta"]
 
 
 def test_explicar_data_de_nascimento_preserva_cpf_candidato_sem_autenticar():

@@ -85,7 +85,7 @@ def test_pode_corrigir_cpf_sem_encaminhar_antes_da_validacao(cliente):
         "Meu CPF é 90000000019", "Quero corrigir meu CPF", *CREDENCIAIS, "Não quero aumentar, só consultar",
     ])
 
-    assert resultados[1]["contexto"] == {"etapa": Etapa.CPF, "falhas": 0}
+    assert resultados[1]["contexto"] == {"etapa": Etapa.CPF, "falhas": 0, "identificacao_solicitada": True}
     assert resultados[4]["fase"] == Fase.CREDITO
     assert "R$ 1.000,00" in resultados[4]["resposta"]
 

@@ -30,7 +30,22 @@ _MOTIVO_DOS_DADOS = re.compile(
 )
 _SERVICOS_PUBLICOS = re.compile(
     r"\b(?:quais(?: sao)? (?:os |seus |as )?(?:servicos|opcoes)|"
-    r"(?:o )?que (?:voce|voces|o banco(?: agil)?) (?:pode(?:m)? fazer|faz(?:em)?|oferece(?:m)?))\b"
+    r"(?:o )?que (?:voce|voces|o banco(?: agil)?) "
+    r"(?:pode(?:m)? fazer|faz(?:em)?|oferece(?:m)?|(?:tem|temos) (?:ai|disponivel)))\b"
+)
+_TERCEIROS = (
+    r"(?:(?:outros? |outras? )?(?:clientes|usuari[oa]s|correntistas)|"
+    r"outr[oa] (?:cliente|usuari[oa]|correntista)|outras? (?:pessoas?|contas?)|terceir[oa]s)"
+)
+PEDIDO_DADOS_DE_TERCEIROS = re.compile(
+    rf"\b(?:sobre |(?:dados|informac(?:ao|oes)|nomes?|contas?|cadastros?|cpfs?|limites?|saldos?|"
+    rf"lista|relacao|base) (?:de|d[oa]s?) |"
+    rf"(?:liste|lista|mostre|mostra|exiba|exibe|quem sao) )"
+    rf"(?:tod[oa]s )?(?:[oa]s )?{_TERCEIROS}\b"
+)
+ESCOLHA_SERVICO = (
+    "Você pode consultar seu limite, pedir um aumento de limite ou consultar a cotação de uma moeda. "
+    "Qual desses serviços você quer usar?"
 )
 _PERGUNTA_DE_DEMO = re.compile(
     r"\b(?:como(?: e que)? funciona (?:a |essa |esta )?demo(?:nstracao)?|"
@@ -47,7 +62,7 @@ _PERGUNTA_DE_AJUDA = re.compile(
 )
 PEDIDO_DE_ATENDIMENTO = re.compile(
     r"\b(?:quero|queria|preciso|gostaria|posso|pode|podem|da (?:para|pra)|"
-    r"quanto|qual|como|ver|consultar|aumentar)\b.*"
+    r"quanto|qual|como|ver|consultar|aumentar|pedir|solicitar)\b.*"
     r"\b(?:limite|cartao|credito|cotacao|cambio|dolar|euro|saldo|minha conta)\b|"
     r"^(?:limite|credito|cambio|dolar|euro|cotacao(?: (?:do|da|de) .+)?|"
     r"quero (?:me identificar|me autenticar|entrar)|(?:seguir|continuar) com o atendimento)$"
@@ -90,17 +105,17 @@ def resposta_publica(texto: str) -> str | None:
         if "cpf" in texto:
             return "O CPF identifica o cadastro. Eu confiro o CPF junto com a data de nascimento antes de acessar os serviços."
     if _SERVICOS_PUBLICOS.search(texto):
-        return "Você pode consultar seu limite, pedir um aumento de limite ou consultar a cotação de uma moeda."
+        return ESCOLHA_SERVICO
     if texto in {"o que e limite", "o que e limite de credito", "o que e o limite de credito"}:
         return "Limite de crédito é o valor máximo que você pode usar no crédito da sua conta."
     if texto in {"o que e cotacao", "o que e uma cotacao", "o que e cotacao de moeda"}:
         return "A cotação mostra quanto uma moeda vale em relação a outra, como o dólar em reais."
     if _PERGUNTA_DE_DEMO.search(texto):
-        return "Esta é uma demonstração com dados fictícios. Use somente os dados de teste fornecidos para a demonstração."
+        return "Esta é uma demonstração com dados fictícios. Você encontra os dados no botão Dados para testar."
     if _PERGUNTA_DE_ACESSO.search(texto):
         return "Para se identificar, envie seu CPF primeiro. Em seguida, eu peço sua data de nascimento para conferir os dois dados juntos."
     if _PERGUNTA_DE_AJUDA.fullmatch(texto):
-        return "Sou o assistente virtual do Banco Ágil. Posso explicar os serviços ou ajudar você a usar um deles. O que você gostaria de fazer?"
+        return f"Sou o assistente virtual do Banco Ágil. {ESCOLHA_SERVICO}"
     return None
 
 
