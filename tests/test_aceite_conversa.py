@@ -160,7 +160,7 @@ def test_mensagem_acima_do_limite_preserva_a_etapa():
     assert "mensagem mais curta" in turno["resposta"]
 
 
-def test_classificador_opcional_abre_pergunta_sem_escolher_moeda(monkeypatch):
+def test_classificador_opcional_pede_confirmacao_sem_escolher_moeda(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "token-de-teste")
     resposta = {"candidates": [{"content": {"parts": [{"text": '{"acao":"cambio","moeda":"USD"}'}]}}]}
     monkeypatch.setattr(integracoes, "_ler_json", lambda *_: resposta)
@@ -169,9 +169,18 @@ def test_classificador_opcional_abre_pergunta_sem_escolher_moeda(monkeypatch):
         contexto={"cpf": CPF, "etapa": Etapa.ASSUNTO},
         banco=BancoProtegido(), cotar=sem_ferramenta,
     )
-    assert turno["fase"] == Fase.CAMBIO
-    assert turno["contexto"]["etapa"] == Etapa.MOEDA
-    assert "Qual moeda" in turno["resposta"]
+    assert turno["fase"] == Fase.TRIAGEM
+    assert turno["contexto"]["opcoes_pendentes"] == ("cambio",)
+    assert "ver a cotação" in turno["resposta"]
+    assert "moeda_mencionada" not in turno["contexto"]
+
+    confirmado = processar_turno(
+        mensagem="sim", contexto=turno["contexto"],
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+    )
+    assert confirmado["fase"] == Fase.CAMBIO
+    assert confirmado["contexto"]["etapa"] == Etapa.MOEDA
+    assert "Qual moeda" in confirmado["resposta"]
 
 
 @pytest.mark.parametrize("fase,contexto", ESTADOS)

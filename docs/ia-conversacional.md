@@ -1,21 +1,23 @@
-# Conversa pública com IA
+# Conversa com IA local
 
-Na v0.1.8, a triagem reconhecia algumas saudações com expressões regulares. Tanto “Ola como estao as coisas?” quanto “Uai mas nem falei sobre isso” acabavam na mesma resposta de contingência. Eu tinha priorizado uma demonstração reproduzível sem credenciais e a proteção dos dados de identificação. O Gemini existente era um classificador opcional de pedidos autenticados. Ele devolvia uma categoria, e a mensagem exibida continuava a ser construída em Python.
+Nas versões anteriores, a redação generativa cobria saudações, mensagens públicas abertas e a frase de acolhimento em uma recusa. Uma pergunta sobre o próprio CPF podia cair na resposta genérica de serviços. Escolhi ampliar a geração para o turno inteiro e orientar o assistente a responder com educação, confiança, paciência e clareza. O LangGraph decide quais dados e operações ficam disponíveis em cada etapa.
 
-Escolhi adicionar um nó de redação pública ao LangGraph. O modelo pode acolher uma saudação ou uma correção espontânea usando a última troca pública. Considerei expandir o catálogo de frases, que custa pouco para executar e precisa antecipar como as pessoas escrevem. Também considerei Gemini ou Groq para redigir a conversa, que simplificariam a instalação e exigiriam acesso à rede, credenciais e uma decisão sobre transferência de texto. O servidor local permitiu testar geração de verdade na demonstração com o texto circulando no próprio computador. O custo é baixar o runtime e os pesos e usar memória local.
+O modelo Qwen roda no `llama.cpp` do próprio computador. Isso permite que o texto tratado circule localmente e requer baixar o runtime e os pesos. O Gemini é uma integração opcional, destinada à classificação de intenções em uma sessão autenticada.
 
 ## Como o turno funciona
 
-1. A triagem do LangGraph trata saída, identificação, pedidos reconhecidos e perguntas factuais conhecidas. Saudações e mensagens públicas abertas podem seguir para o nó `conversa_publica`.
-2. `redigir_conversa_publica` descarta da geração mensagens com sinais de identificadores, credenciais, valores numéricos ou outros dados que pertencem ao fluxo bancário. Encaminha ao adaptador somente o texto elegível e a última troca pública gerada, quando houver. O histórico visual inteiro, o estado da conta e os CSVs ficam com a aplicação. A troca pública é descartada ao receber o CPF.
-3. `redigir_localmente` acessa diretamente `127.0.0.1:8566`, define o tamanho da resposta e fornece os fatos públicos no prompt. O modelo tem acesso a texto, sem ferramentas bancárias. A aplicação valida a saída como texto simples e retorna à resposta local se a saída for inválida ou o servidor falhar. A filtragem é uma barreira adicional para a demonstração com dados fictícios.
-4. A interface exibe a origem da última resposta. O nó registra **IA local** após aceitar texto do modelo. As mensagens da autenticação, as regras de crédito e os resultados de câmbio são produzidos em Python. O Gemini, se ativado, segue disponível como intérprete de intenção na triagem autenticada. Ele tem um contrato de saída de categoria e um caminho independente da redação.
+1. O nó `interpretar` trata a mensagem e consulta o histórico da sessão. O contexto inclui até 15 falas da pessoa contando a atual, com as respostas associadas às falas anteriores. Identificadores, valores da entrada e respostas a campos financeiros são omitidos do material enviado ao modelo.
+2. Para mensagens públicas e pedidos livres elegíveis, `agente_ia.entender` pode propor uma intenção entre as opções permitidas. O servidor valida CPF e data de nascimento e aplica as regras das ferramentas. Uma proposta ambígua de operação em uma sessão autenticada pede confirmação explícita. Limites, score e resultados de câmbio vêm das ferramentas chamadas pelo grafo.
+3. O nó `redigir_resposta` envia texto tratado, histórico e fatos liberados a `127.0.0.1:8566`. O modelo usa o histórico para entender referências, evitar repetições e retomar a conversa. A etapa e os fatos deste turno vêm do servidor e orientam a resposta, inclusive quando a identidade já foi confirmada. O modelo recebe resultados autorizados, como um limite consultado, sem acesso direto aos CSVs ou às ferramentas bancárias.
+4. `guardas_ia.resposta_autorizada` verifica texto simples, identificadores, números e alegações sensíveis antes de apresentar a resposta. Se o texto não passar, o modelo pode revisar a redação uma vez. A revisão usa os mesmos fatos e não repete consultas ou gravações. A interface exibe **IA local + regras do atendimento** quando mostra a redação integral aceita e **contingência do atendimento** quando o modelo configurado falha ou a redação é recusada. Sem modelo configurado, o fluxo segue com **regras do atendimento**. As verificações de texto são uma proteção adicional para a demonstração com dados fictícios.
+
+Escolhi uma janela por sessão para preservar o contexto de perguntas que retomam um assunto anterior. Enviar só a última troca é mais rápido, mas perde referências mais antigas. Enviar o histórico completo aumenta o custo de processamento conforme a conversa cresce. Com a janela de 15 falas da pessoa, o adaptador mantém a ordem e o autor de cada fala e encurta os trechos longos do histórico para limitar o tamanho do pedido ao modelo.
 
 ## Recusa de identificação
 
-Quando a pessoa prefere seguir sem se identificar, a triagem mantém só o tema da explicação pública, como câmbio ou limite. Um CPF pendente é descartado e o contador de tentativas é preservado. A triagem explica a exigência da demonstração, oferece uma explicação geral e aguarda que a pessoa escolha se quer retomar a identificação.
+Quando alguém quer saber o número do próprio CPF, a triagem explica que o chat não recupera documentos e pode indicar o botão **Dados para testar**, onde ficam os exemplos fictícios. A consulta de documentos permanece fora das ferramentas disponíveis.
 
-Escolhi fazer a IA local redigir apenas uma frase de acolhimento. Ela recebe uma descrição interna da recusa ou da pergunta sobre outro jeito. O texto digitado e os documentos ficam no fluxo da aplicação. A triagem fornece a política e a orientação específicas do serviço. O rótulo **IA local + regras do atendimento** indica quando a frase gerada foi aceita. A resposta pelas regras continua disponível quando o modelo está ausente ou a frase produzida sai desse limite.
+Se a pessoa prefere seguir sem se identificar, a triagem conserva o tema público, preserva o contador de tentativas e descarta um CPF pendente. Com o Qwen ativo, o mesmo nó de redação dá forma à resposta inteira. Assim, pode reconhecer a escolha, explicar que uma cotação atual depende de identificação e oferecer uma explicação pública sobre a cotação.
 
 ## Executar com o mesmo modelo
 
@@ -35,20 +37,22 @@ uv sync --locked
 BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507 uv run --locked streamlit run app.py
 ```
 
-Digite as duas frases acima e acompanhe **Última resposta · IA local**. Em seguida, escreva “Quero consultar meu limite”. A triagem pede o CPF e a data de nascimento fictícios. Após a identificação, peça o limite para consultar os valores cadastrados.
+Abra um atendimento e pergunte, com suas palavras, como recuperar o próprio CPF. Confira se a resposta aborda sua pergunta e mostra **Última resposta · IA local + regras do atendimento**. Em uma nova conversa, peça uma explicação sobre câmbio e diga que prefere continuar sem se identificar. Em outra sessão, escolha consultar o limite, use a identificação fictícia e confira o valor liberado pela ferramenta de crédito.
 
-O prompt e o limite da redação ficam em `banco_agil/conversa_ia.py`. Mude o prompt quando o tom ou as informações públicas mudarem. Para testar outro arquivo GGUF, mantenha o alias do servidor igual à variável da aplicação e confira novamente a conversa e os fluxos bancários. Nos testes rápidos, injete um redator em `processar_turno` para verificar o comportamento do grafo sem carregar os pesos. A prova do modelo acontece em uma sessão com o servidor ativo.
+Envie uma solicitação claramente alheia aos serviços para conferir se o agente reconhece o assunto, explica o limite do atendimento com gentileza e segue sem abrir uma operação. Em uma sessão identificada, pergunte pelo próprio score antes de decidir sobre um aumento. O agente explica o uso do score e deixa o fluxo de aumento aguardando uma solicitação expressa.
+
+Os prompts de interpretação e redação ficam em `banco_agil/agente_ia.py`. Os controles sobre o conteúdo enviado e recebido ficam em `banco_agil/guardas_ia.py`. Para testar outro arquivo GGUF, mantenha o alias do servidor igual à variável da aplicação e confira a conversa e os fluxos bancários. Nos testes de grafo, os argumentos `interprete` e `redator_integral` de `processar_turno` permitem controlar a saída do modelo sem carregar os pesos.
 
 ## Comparação de modelos
 
-Em 1º de dezembro de 2026, medi o tempo do turno do LangGraph até o texto já validado, em um Mac com Apple M4 e 24 GB de RAM. Usei o mesmo prompt, o `llama.cpp` b12870 com Metal, uma requisição por vez e o cache de prompt desativado. Fiz uma solicitação de aquecimento antes da medição e rodei três vezes os mesmos cinco cenários. A comparação de tempo usa os 12 turnos em que os dois modelos produziram uma resposta de IA aceita.
+Em 1º de dezembro de 2026, antes da interpretação e redação integral do turno, medi o fluxo anterior de redação pública no LangGraph em um Mac com Apple M4 e 24 GB de RAM. Usei o mesmo prompt, o `llama.cpp` b12870 com Metal, uma requisição por vez e o cache de prompt desativado. Fiz uma solicitação de aquecimento antes da medição e rodei três vezes os mesmos cinco cenários. A comparação de tempo usa os 12 turnos em que os dois modelos produziram uma resposta de IA aceita.
 
 | Modelo | Mediana nos 12 turnos em comum | Faixa observada | Respostas de IA aceitas nos 15 turnos |
 | --- | ---: | ---: | ---: |
 | Qwen3-4B-Instruct-2507 Q4_K_M | 1,77 s | 1,54–3,55 s | 12/15 |
 | Qwen3.5-2B Q4_K_M | 0,62 s | 0,58–0,74 s | 15/15 |
 
-O 2B reduziu a mediana em cerca de 65% na amostra em comum. A medição começa no grafo e termina no retorno da resposta validada. O tempo percebido no navegador inclui a interface e varia com a máquina e a carga.
+O 2B reduziu a mediana em cerca de 65% na amostra em comum. A medição começa no grafo e termina no retorno da resposta validada. A arquitetura atual pode fazer uma chamada de interpretação e outra de redação, por isso a tabela serve como referência histórica para a escolha do modelo.
 
 Mantive o 4B como referência da demonstração pela qualidade. Ao receber “Uai mas nem falei sobre isso” depois de uma saudação, o 4B reconheceu a correção e agradeceu. O 2B voltou a uma pergunta genérica sobre o que conversar e, no pedido vago, ofereceu ajuda sem fazer uma pergunta de esclarecimento. No pedido fora do assunto, a validação do 4B usou a resposta pelas regras nas três repetições. A coluna de respostas aceitas mede a origem da resposta entregue, e a revisão de conteúdo avalia se ela foi útil no contexto.
 

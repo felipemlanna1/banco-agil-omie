@@ -196,6 +196,12 @@
 
 .st-key-historico_banco [data-testid="stCaptionContainer"] { margin-bottom: 0; opacity: 1; }
 
+.st-key-historico_banco [class*="st-key-origem_resposta_"] [data-testid="stCaptionContainer"] p {
+  color: var(--banco-suave);
+  font-size: .71rem;
+  font-weight: 500;
+}
+
 .st-key-historico_banco [data-testid="stChatMessageAvatarCustom"] {
   width: 2rem;
   height: 2rem;

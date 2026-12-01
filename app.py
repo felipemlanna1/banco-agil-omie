@@ -8,7 +8,8 @@ import re
 import streamlit as st
 
 from banco_agil.dados import preparar_dados
-from banco_agil.fluxo import LIMITE_MENSAGEM, Etapa, Fase, processar_turno
+from banco_agil.fluxo import ACOES_CLIENTE, LIMITE_MENSAGEM, Etapa, Fase, processar_turno
+from banco_agil.guardas_ia import omitir_identidade_declarada
 from banco_agil.negocio import BancoCsv
 
 
@@ -71,13 +72,14 @@ ORIGENS_RESPOSTA = {
     "ia_local": "IA local",
     "ia_local_e_regras": "IA local + regras do atendimento",
     "regras": "regras do atendimento",
+    "contingencia": "contingência do atendimento",
 }
 
 
 def texto_para_historico(texto: str, etapa: str | None) -> str:
     if etapa in RESPOSTAS_PRIVADAS:
         return RESPOSTAS_PRIVADAS[etapa]
-    texto = EMAIL.sub("[e-mail informado]", texto)
+    texto = EMAIL.sub("[e-mail informado]", omitir_identidade_declarada(texto))
     texto = TELEFONE.sub("[telefone informado]", texto)
     texto = TELEFONE_DECLARADO.sub(r"\1[telefone informado]", texto)
     texto = CPF_DECLARADO.sub(r"\1[CPF informado]", texto)
@@ -91,7 +93,7 @@ def texto_para_historico(texto: str, etapa: str | None) -> str:
     return texto
 
 
-def exibir_mensagem(papel: str, texto: str, indice: int) -> None:
+def exibir_mensagem(papel: str, texto: str, indice: int, origem: str | None) -> None:
     usuario = papel == "user"
     avatar = ":material/person:" if usuario else ":material/account_balance:"
     chave = f"mensagem_{'usuario' if usuario else 'assistente'}_{indice}"
@@ -101,6 +103,9 @@ def exibir_mensagem(papel: str, texto: str, indice: int) -> None:
             st.text(texto)
         else:
             st.markdown(texto.replace("$", r"\$"))
+            if origem:
+                with st.container(key=f"origem_resposta_{indice}"):
+                    st.caption(ORIGENS_RESPOSTA[origem])
 
 
 def exibir_marca() -> None:
@@ -148,7 +153,7 @@ def escolher_atalho(*, ocupado: bool) -> str | None:
 
 
 def reiniciar_conversa() -> None:
-    for chave in ("turno", "historico", "confirmar_reinicio", "mensagem_pendente"):
+    for chave in ("turno", "historico", "origens_historico", "confirmar_reinicio", "mensagem_pendente"):
         st.session_state.pop(chave, None)
 
 
@@ -210,13 +215,15 @@ def main() -> None:
 
     turno = st.session_state.turno
     historico = st.session_state.historico
+    origens = st.session_state.setdefault("origens_historico", {})
     ocupado = "mensagem_pendente" in st.session_state
     contexto = turno["contexto"]
     etapa = contexto.get("etapa")
     aguardando_cpf = etapa == Etapa.CPF and contexto.get("identificacao_solicitada", False)
     autenticado = bool(contexto.get("cpf"))
     encerrado = turno["fase"] == Fase.ENCERRADO
-    escolha_pendente = bool(contexto.get("opcoes_pendentes"))
+    opcoes_pendentes = contexto.get("opcoes_pendentes", ())
+    escolha_pendente = bool(opcoes_pendentes)
     assunto_livre = autenticado and etapa == Etapa.ASSUNTO and not escolha_pendente
 
     with st.container(key="painel_banco"):
@@ -226,13 +233,21 @@ def main() -> None:
             st.header("Atendimento", anchor=False)
             st.caption("Assistente virtual")
         servico_publico = None
+        confirmacao = None
         with st.container(key="historico_banco", height=410, border=False, autoscroll=True):
             with st.container(key="mensagens_banco"):
                 for indice, (papel, texto) in enumerate(historico):
-                    exibir_mensagem(papel, texto, indice)
+                    exibir_mensagem(papel, texto, indice, origens.get(indice))
             rodape_do_historico = st.empty()
             if ocupado:
                 rodape_do_historico.html(INDICADOR_DE_ESPERA)
+            elif not encerrado and autenticado and len(opcoes_pendentes) == 1:
+                acao = ACOES_CLIENTE[opcoes_pendentes[0]]
+                with rodape_do_historico.container(horizontal=True):
+                    if st.button(f"Sim, quero {acao}", key="confirmar-operacao"):
+                        confirmacao = "sim"
+                    if st.button("Agora não", key="recusar-operacao"):
+                        confirmacao = "não"
             elif not encerrado and not autenticado and etapa == Etapa.CPF and not aguardando_cpf:
                 with rodape_do_historico.container():
                     servico_publico = escolher_servico_publico(
@@ -283,10 +298,11 @@ def main() -> None:
             }
         # O executor é serial. Registra o resultado antes do próximo ponto de rerun.
         turno.update(novo)
+        origens[len(historico)] = novo["origem_resposta"]
         historico.append(("assistant", novo["resposta"]))
         st.rerun()
 
-    mensagem = comando or entrada or atalho or servico_publico
+    mensagem = comando or entrada or atalho or servico_publico or confirmacao
     if mensagem:
         st.session_state.pop("confirmar_reinicio", None)
         st.session_state.mensagem_pendente = mensagem

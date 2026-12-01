@@ -110,21 +110,30 @@ def redigir_acolhimento_identificacao(evento: EventoIdentificacao) -> str | None
     ], max_tokens=48)
 
 
-def _pedir_texto(mensagens: list[dict[str, str]], *, max_tokens: int) -> str | None:
+def _pedir_texto(
+    mensagens: list[dict[str, str]],
+    *,
+    max_tokens: int,
+    formato_resposta: dict[str, object] | None = None,
+    timeout: float = 12,
+) -> str | None:
     modelo = os.getenv("BANCO_AGIL_MODELO_LOCAL")
     if not modelo:
         return None
 
-    corpo = json.dumps({
+    pedido: dict[str, object] = {
         "model": modelo,
         "messages": mensagens,
         "stream": False,
         "cache_prompt": False,
         "temperature": 0,
         "max_tokens": max_tokens,
-    }).encode()
+    }
+    if formato_resposta is not None:
+        pedido["response_format"] = formato_resposta
+    corpo = json.dumps(pedido).encode()
 
-    conexao = HTTPConnection("127.0.0.1", 8566, timeout=12)
+    conexao = HTTPConnection("127.0.0.1", 8566, timeout=timeout)
     try:
         conexao.request("POST", "/v1/chat/completions", body=corpo, headers={"Content-Type": "application/json"})
         with conexao.getresponse() as resposta:

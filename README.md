@@ -2,15 +2,15 @@
 
 ## Visão geral
 
-Simulação de atendimento bancário para o desafio técnico da Omie. O cliente pode começar escolhendo um serviço, digitando uma saudação ou perguntando sobre a demonstração. Com o modelo local ativado, o assistente redige respostas às saudações e mensagens abertas considerando a última troca pública. Para usar os serviços, o cliente se identifica com CPF e data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
+Simulação de atendimento bancário para o desafio técnico da Omie. Com o modelo local ativado, o assistente interpreta mensagens livres com contexto e redige a resposta completa a partir dos fatos liberados pelo atendimento. O cliente pode receber explicações públicas sem se identificar. Para executar operações da demonstração, usa CPF e data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    UI["Streamlit ou terminal"] --> T["Triagem"]
-    T --> P["Conversa pública"]
-    P -. "Redação opcional" .-> L["Modelo local"]
+    UI["Streamlit ou terminal"] --> I["Interpretação da mensagem"]
+    I --> T["Triagem e roteamento"]
+    I -. "Interpretação local" .-> L["Modelo local"]
     T --> C["Crédito"]
     T --> X["Câmbio"]
     C --> E["Entrevista"]
@@ -19,19 +19,28 @@ flowchart LR
     C --> F
     E --> F
     X --> F
+    T --> R["Redação e validação"]
+    C --> R
+    E --> R
+    X --> R
+    F --> R
+    R -. "Resposta a partir dos fatos liberados" .-> L
+    R --> UI
     T -. "Consulta" .-> CSV[("CSV")]
     C -. "Consulta e gravação" .-> CSV
     E -. "Atualização do score" .-> CSV
     X -. "Cotação ao vivo" .-> API["AwesomeAPI"]
 ```
 
-O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados necessários ao próximo turno. A interface envia uma mensagem por vez e guarda o estado retornado. Uma pasta de trabalho nova recebe cópias dos CSVs em `.dados/`. Se a base de trabalho ficar incompleta, o atendimento informa indisponibilidade e preserva os arquivos restantes.
+O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados necessários ao próximo turno. A aplicação omite identificadores e respostas financeiras antes de passar texto ao modelo local. O grafo valida a identidade, confirma propostas ambíguas e executa as ferramentas autorizadas. O modelo recebe o texto tratado, o histórico recente da sessão e os fatos liberados para o turno. Uma pasta de trabalho nova recebe cópias dos CSVs em `.dados/`. Se a base ficar incompleta, o atendimento informa indisponibilidade e preserva os arquivos restantes.
 
 | Arquivo | Responsabilidade |
 | --- | --- |
 | [app.py](app.py) | Renderiza a conversa e reinicia a sessão no Streamlit. |
 | [banco_agil/fluxo.py](banco_agil/fluxo.py) | Define o estado, o roteamento e as ações de cada papel. |
-| [banco_agil/conversa_ia.py](banco_agil/conversa_ia.py) | Redige a conversa pública com um modelo local e limita o conteúdo enviado e recebido. |
+| [banco_agil/agente_ia.py](banco_agil/agente_ia.py) | Propõe intenções em um conjunto permitido e redige a resposta integral com o modelo local. |
+| [banco_agil/conversa_ia.py](banco_agil/conversa_ia.py) | Envia as chamadas ao servidor local com limites de transporte. |
+| [banco_agil/guardas_ia.py](banco_agil/guardas_ia.py) | Minimiza o texto enviado e confere a resposta apresentada com os fatos do turno. |
 | [banco_agil/negocio.py](banco_agil/negocio.py) | Consulta clientes e faixas de score, registra pedidos e atualiza o score. |
 | [banco_agil/integracoes.py](banco_agil/integracoes.py) | Consulta a AwesomeAPI e oferece interpretação opcional de intenção pelo Gemini. |
 | [banco_agil/http_json.py](banco_agil/http_json.py) | Controla destinos HTTPS, redirecionamentos e o limite de resposta dos dois provedores. |
@@ -41,7 +50,7 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 
 ## Funcionalidades implementadas
 
-- A triagem abre com uma saudação e conversa sobre a demonstração. Para seguir com um pedido, coleta o CPF, pede a data de nascimento e valida o par. Três pares válidos que não correspondem ao cadastro encerram o atendimento.
+- A triagem abre com uma saudação e conversa sobre a demonstração. Pedidos de recuperação de CPF recebem uma orientação e, para quem quer explorar o sistema, a opção **Dados para testar**. A identificação para operações acontece no servidor, que valida CPF e data de nascimento. Três pares válidos que não correspondem ao cadastro encerram o atendimento.
 - O crédito consulta o limite vigente, registra cada solicitação em CSV e decide com base na faixa do score. Quando o aumento é recusado, oferece a entrevista e aguarda consentimento.
 - A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
 - O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
@@ -53,9 +62,9 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 
 O pedido precisa permanecer rastreável quando uma gravação falha. A lógica grava primeiro o registro pendente, atualiza o status no mesmo registro e reutiliza o pendente quando o fluxo é retomado. O limite vigente considera o histórico de pedidos aprovados.
 
-Na abertura, o nó de conversa pública pode redigir uma resposta por meio de um modelo de linguagem local. O nó passa a mensagem atual e, quando disponível, a última troca pública sem campos de identificação. O modelo devolve apenas texto. O chat indica se a última mensagem veio de IA local ou das regras de atendimento. A ausência do modelo, falhas de conexão e saídas inválidas acionam a mensagem de contingência.
+O modelo local usa a mensagem atual e até 14 mensagens anteriores da pessoa na mesma sessão, com as respostas associadas. Esse contexto ajuda a entender referências, acolher correções e retomar o assunto. O estado confirmado pelo servidor determina o que já foi recebido, inclusive a identificação. Depois que o grafo aplica as regras do turno, o modelo redige a resposta inteira. A validação confere a redação contra os números, resultados e limites liberados. Cada resposta indica a origem abaixo do texto. **IA local + regras do atendimento** indica redação aceita. **Contingência do atendimento** indica falha de geração ou validação. Sem modelo configurado, o fluxo funciona com as regras de atendimento.
 
-Para executar uma operação, o texto livre precisa virar uma intenção. O roteador interpreta localmente os casos conhecidos. Se configurado, o Gemini recebe um vocabulário filtrado na triagem autenticada e sugere somente a ação. Uma sugestão de câmbio leva a uma pergunta pela moeda. CPF, nascimento, respostas financeiras, cálculo de score e decisão de crédito ficam no fluxo determinístico.
+Na sessão autenticada, um pedido ambíguo interpretado como possível operação vira uma pergunta de confirmação. A aplicação consulta o limite, registra o pedido de aumento ou busca a cotação depois que o fluxo valida a escolha e os dados necessários. A validação de CPF e nascimento, os cálculos e as decisões de crédito acontecem no servidor. O Gemini permanece disponível como classificador opcional para a triagem autenticada e, quando chamado, recebe vocabulário filtrado.
 
 A cotação externa pode falhar durante a demonstração. O cliente recebe uma orientação para repetir a consulta. O adaptador exige HTTPS nos destinos previstos e valida formato, tamanho e valor da resposta. Os testes simulam sucesso e falhas. A demonstração ao vivo depende da disponibilidade do provedor.
 
@@ -72,7 +81,7 @@ Se as regras de crédito mudarem, ajuste a tabela de faixas em [dados_exemplo](d
 
 ## Tutorial de execução e testes
 
-O enunciado pede uma interface para testar o atendimento completo e deixa a escolha da stack aberta. LangGraph, Streamlit e Gemini estão entre as sugestões. Escolhi o LangGraph para coordenar os agentes, o Streamlit para a interface e um modelo Qwen servido pelo `llama.cpp` para redigir a abertura no computador do avaliador. O Gemini é opcional para interpretar a intenção dos pedidos autenticados.
+O enunciado pede uma interface para testar o atendimento completo e deixa a escolha da stack aberta. LangGraph, Streamlit e Gemini estão entre as sugestões. Escolhi o LangGraph para coordenar o atendimento, o Streamlit para a interface e um modelo Qwen servido pelo `llama.cpp` para interpretar mensagens livres e redigir o atendimento no computador do avaliador. O Gemini é opcional para classificar intenções na sessão autenticada.
 
 ### Roteiro do avaliador
 
@@ -85,7 +94,7 @@ uv sync --locked
 uv run --locked streamlit run app.py
 ```
 
-Abra o endereço local exibido pelo Streamlit. Use **Dados para testar** para obter as credenciais fictícias. Comece por **Consultar limite** e verifique o resultado de R$ 1.000,00 após a identificação. O atendimento funciona nesse modo sem chave de IA. Para verificar a redação generativa, siga as instruções para iniciar o modelo no próprio computador e confirme o rótulo **Última resposta · IA local** no chat. [Como iniciar o modelo](docs/ia-conversacional.md)
+Abra o endereço local exibido pelo Streamlit. Use **Dados para testar** para obter as credenciais fictícias. Comece por **Consultar limite** e verifique o resultado de R$ 1.000,00 após a identificação. O atendimento funciona nesse modo sem chave de IA. Para verificar a redação generativa, inicie o modelo local e confira **Última resposta · IA local + regras do atendimento** no chat. [Como iniciar o modelo](docs/ia-conversacional.md)
 
 Abra outro terminal na raiz do projeto para rodar a suíte.
 
@@ -111,7 +120,7 @@ O GitHub Actions verifica Python com Ruff, aplica análise estática de seguran�
 
 | Recurso | Configuração | Como trocar |
 | --- | --- | --- |
-| Redação da abertura, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | O Qwen3.5-2B é uma opção para experimentar menor latência. Mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo e comparação](docs/ia-conversacional.md#comparação-de-modelos) |
+| Interpretação e redação local, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | Para experimentar outro modelo GGUF, mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo e comparação anterior](docs/ia-conversacional.md#comparação-de-modelos) |
 | Classificação opcional do pedido autenticado | Crie a sua própria chave no Google AI Studio e defina `GEMINI_API_KEY` no terminal. | Defina `GEMINI_MODEL`, por exemplo `gemini-3.5-flash-lite` ou `gemini-3.6-flash`. Escolha um modelo disponível para sua conta que aceite `generateContent` com saída estruturada. [Chave do Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Catálogo](https://ai.google.dev/gemini-api/docs/models) · [Saída estruturada](https://ai.google.dev/gemini-api/docs/structured-output) |
 | Câmbio | A AwesomeAPI precisa de acesso à internet. Se a sua conta exigir chave, exporte `AWESOMEAPI_KEY` no terminal. | O adaptador em `integracoes.py` valida moeda, valor e horário. |
 
@@ -127,16 +136,18 @@ uv run --locked streamlit run app.py
 unset GEMINI_API_KEY GEMINI_MODEL
 ```
 
-Use a mesma leitura oculta para `AWESOMEAPI_KEY`, se necessário. Para habilitar a redação local junto com o Gemini, exporte `BANCO_AGIL_MODELO_LOCAL` após iniciar o servidor do modelo. Mantenha as credenciais fora do código, dos logs e dos comandos versionados. A pasta `.dados/` contém a base de trabalho e é ignorada pelo Git. O material versionado em `dados_exemplo/` contém apenas a semente fictícia.
+Use a mesma leitura oculta para `AWESOMEAPI_KEY`, se necessário. Para habilitar o modelo local, exporte `BANCO_AGIL_MODELO_LOCAL` após iniciar o servidor do modelo. Mantenha as credenciais fora do código, dos logs e dos comandos versionados. A pasta `.dados/` contém a base de trabalho e é ignorada pelo Git. O material versionado em `dados_exemplo/` contém apenas a semente fictícia.
 
 ### Como avaliar o resultado da IA
 
 | Cenário | O que observar |
 | --- | --- |
-| **Redação local.** Em um novo atendimento, digite “Ola como estao as coisas?” e depois “Uai mas nem falei sobre isso”. | A mensagem enviada aparece antes da resposta. Durante a geração, o chat informa **Preparando a resposta…** e pausa o envio. Observe a resposta à saudação, o reconhecimento da correção e a origem **Última resposta · IA local**. Avalie o sentido, a concisão e o tom. |
-| **Regra de negócio.** Antes de informar os dados fictícios, escreva “Quero consultar meu limite”. | A triagem pede CPF e data e indica **regras do atendimento**. Depois de identificar-se, o limite vem da base de trabalho. Em uma base nova, o limite da demonstração é R$ 1.000,00. |
-| **Contingência.** Abra o app sem `BANCO_AGIL_MODELO_LOCAL` e repita a saudação. | O chat usa as regras de atendimento e mantém disponíveis as sugestões da abertura e os fluxos de autenticação, crédito e câmbio. |
-| **Gemini.** Com a chave configurada, digite “Gostaria de conferir quanto posso usar do meu cartão.” depois de autenticar. | A categoria esperada é `consultar_limite`. A resposta visível é produzida pelas regras após o encaminhamento. O comando abaixo mede o classificador diretamente. |
+| **Primeira mensagem.** Em um atendimento novo, pergunte como descobrir o próprio CPF e repita em outra sessão com suas palavras. | O chat explica o que consegue fazer e pode orientar a encontrar os exemplos em **Dados para testar**. A origem **IA local + regras do atendimento** indica que o modelo redigiu a resposta usada. |
+| **Contexto.** Pergunte sobre uma cotação, diga que prefere seguir sem identificação e pergunte o que ainda pode saber. | Compare o tom, a continuidade do tema e a alternativa pública oferecida. A pessoa pode aprender sobre a cotação sem consultar um preço atual. |
+| **Regra de negócio.** Antes de informar os dados fictícios, peça para consultar o limite. | A triagem pede identificação. Depois de identificar-se e escolher a consulta, o limite vem da base de trabalho. Em uma base nova, o valor é R$ 1.000,00. |
+| **Confirmação.** Em uma sessão identificada, formule um pedido indireto sobre o cartão. | Se o modelo deduzir uma operação ambígua, o chat confirma o pedido ou esclarece o assunto antes de consultar dados. |
+| **Contingência.** Com o modelo configurado, pare o servidor local e envie uma mensagem. | A interface mostra **contingência do atendimento** e mantém o fluxo disponível pelas regras. Em uma inicialização sem `BANCO_AGIL_MODELO_LOCAL`, a origem é **regras do atendimento**. |
+| **Gemini.** Use o comando abaixo com uma chave própria para exercitar o classificador opcional isoladamente. | A categoria esperada é `consultar_limite`. O teste usa uma frase sintética e mede o tempo do classificador. |
 
 Para comparar dois modelos, repita os mesmos cenários em sessões novas. Registre a versão do modelo, quantos casos tiveram o sentido esperado, quantos entraram em contingência e o tempo entre envio e resposta. Para a classificação, compare a ação retornada com a esperada. O comando usa somente uma frase sintética e imprime a categoria e a latência.
 

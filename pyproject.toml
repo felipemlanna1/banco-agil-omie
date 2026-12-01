@@ -1,6 +1,6 @@
 [project]
 name = "banco-agil"
-version = "0.1.12"
+version = "0.1.13"
 description = "Simulação de atendimento bancário em LangGraph"
 readme = "README.md"
 requires-python = ">=3.12"

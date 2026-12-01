@@ -72,7 +72,7 @@ def ler_csv(caminho: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(arquivo))
 
 
-def test_triagem_so_identifica_assunto_apos_confirmar_identidade(banco: BancoCsv):
+def test_triagem_so_usa_classificador_para_pedido_ambiguo_apos_identificar(banco: BancoCsv):
     recebidas = []
 
     def registrar(mensagem: str) -> IntencaoDeTeste:
@@ -80,7 +80,7 @@ def test_triagem_so_identifica_assunto_apos_confirmar_identidade(banco: BancoCsv
         return classificar_exemplo(mensagem)
 
     turnos = conversa(
-        banco, ["aumentar limite", "cotação do dólar", CPF_DEMO, NASCIMENTO_DEMO, "consultar limite"],
+        banco, ["aumentar limite", "cotação do dólar", CPF_DEMO, NASCIMENTO_DEMO, "consultar limite", "Preciso de uma informação"],
         classificador=registrar,
     )
     assert "Como posso ajudar?" in turnos[0]["resposta"]
@@ -89,8 +89,8 @@ def test_triagem_so_identifica_assunto_apos_confirmar_identidade(banco: BancoCsv
     assert "nascimento" in turnos[3]["resposta"]
     assert "Dados confirmados" in turnos[4]["resposta"]
     assert turnos[4]["contexto"]["cpf"] == CPF_DEMO
-    assert "R$ 1.000,00" in turnos[-1]["resposta"]
-    assert recebidas == ["consultar limite"]
+    assert "R$ 1.000,00" in turnos[5]["resposta"]
+    assert recebidas == ["Preciso de uma informação"]
 
 
 def test_terceira_tentativa_do_par_invalido_encerra_a_sessao(banco: BancoCsv):
@@ -254,14 +254,15 @@ def test_saida_nao_interpreta_negacao_ou_outro_assunto_como_encerramento(banco: 
     assert "R$ 1.000,00" in turnos[-1]["resposta"]
 
 
-def test_credito_ignora_outro_cpf_escrito_na_solicitacao(banco: BancoCsv):
+def test_credito_recusa_consulta_quando_pedido_indica_outro_cpf(banco: BancoCsv):
     turnos = conversa(
         banco, [CPF_DEMO, NASCIMENTO_DEMO, "Consultar limite para 123.456.789-01"],
         classificador=identificar_intencao,
     )
 
     assert turnos[-1]["contexto"]["cpf"] == CPF_DEMO
-    assert "R$ 1.000,00" in turnos[-1]["resposta"]
+    assert "dados de outros clientes são privados" in turnos[-1]["resposta"]
+    assert "R$" not in turnos[-1]["resposta"]
 
 
 def test_entrevista_sem_concluir_e_cambio_preservam_proprios_escopos(banco: BancoCsv, tmp_path: Path):

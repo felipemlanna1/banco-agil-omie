@@ -201,6 +201,6 @@ def test_grafo_usa_resposta_de_regras_quando_inferencia_local_esta_indisponivel(
 
     turno = processar_turno(mensagem=SAUDACAO, banco=BancoProtegido())
 
-    assert turno["origem_resposta"] == "regras"
+    assert turno["origem_resposta"] == "contingencia"
     assert turno["contexto"]["etapa"] == Etapa.CPF
     assert ConexaoIndisponivel.fechada

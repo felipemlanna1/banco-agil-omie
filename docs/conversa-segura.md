@@ -8,9 +8,9 @@ O Banco Ágil simula atendimento com dados fictícios. A interface Streamlit rec
 | --- | --- | --- |
 | Pessoa → navegador | A interface mantém a identidade do assistente virtual, mostra o estado da sessão e oferece sugestões públicas na abertura. Uma escolha pública encaminha à identificação. Os atalhos da conta ficam disponíveis quando a sessão autenticada está livre para escolher um assunto. | `app.py`, `escolher_servico_publico`, `escolher_atalho` e `main` |
 | Mensagem → histórico | As mensagens do usuário são exibidas como texto literal. A aplicação mascara os campos de identificação e respostas sensíveis antes de guardar o histórico visual. | `app.py`, `texto_para_historico` e `exibir_mensagem` |
-| Mensagem → agente | A etapa determina o tipo de resposta esperado. Um pedido ambíguo pode gerar uma pergunta antes de encaminhar. A saída tem prioridade sobre a próxima ferramenta. | `banco_agil/fluxo.py`, `rotear_turno` |
-| Agente → modelo local | A redação recebe um texto público curto e, quando disponível, a última troca elegível. O nó usa a resposta em texto simples, preservando a etapa e a identidade da sessão. | [Guia da conversa com IA](ia-conversacional.md) |
-| Agente → dados | A identidade da sessão vem da validação do par CPF e nascimento. Essa identidade segue junto das operações de crédito. Valores passam por parsing com `Decimal` e gravação em CSV. | `banco_agil/negocio.py`, `BancoCsv` e `ler_dinheiro` |
+| Mensagem → agente | A IA interpreta texto em um conjunto conhecido de intenções. A aplicação valida a etapa, dá prioridade à saída e pede confirmação antes de consultar dados por uma intenção inferida. | `banco_agil/fluxo.py`, `interpretar_com_ia`, `rotear_turno` e `responder_triagem` |
+| Agente → modelo local | O modelo recebe texto sanitizado, até 15 falas da pessoa na sessão e fatos liberados para o turno. As falas são tratadas como dados, inclusive instruções no histórico. O grafo valida a redação, verifica valores e alegações sensíveis e indica quando usou contingência. | [Guia da conversa com IA](ia-conversacional.md) · [Guardas](../banco_agil/guardas_ia.py) |
+| Agente → dados | A identidade pertence à sessão no servidor e vem da validação do par CPF e nascimento. Cada ferramenta de conta usa a identidade dessa sessão. O modelo propõe intenções em texto e recebe fatos depois da execução autorizada. | `banco_agil/fluxo.py` e `banco_agil/negocio.py` |
 | Agente → rede | A consulta de câmbio exige uma moeda escolhida. A classificação opcional sugere somente a ação. O transporte valida o destino, rejeita redirecionamentos e limita o corpo da resposta. | `banco_agil/integracoes.py` e `banco_agil/http_json.py` |
 
 ## Decisões de implementação
@@ -33,5 +33,9 @@ uv run --locked streamlit run app.py
 ```
 
 Verifique que os atalhos aparecem após a identificação, deixam a tela durante um pedido de valor e reaparecem quando o assunto volta ao menu. Abra duas sessões de demonstração e observe que cada uma mantém sua identidade. Na sessão local, procure uma frase com e-mail fictício no histórico e confira o marcador. Para testar mudança de uma regra, acrescente uma asserção sobre os efeitos no CSV ou na integração.
+
+Os testes de integração usam ferramentas monitoradas e dados fictícios. Eles cobrem recuperação de documento sem abrir o cadastro, alegação de autenticação sem sessão válida, pedido de terceiros com sessão válida, intenção inferida que aguarda confirmação e limites autorizados que chegam ao redator sem CPF. Os testes das guardas cobrem identificadores, credenciais e alterações de valores na saída. [Fluxo do agente](../tests/test_fluxo_agente.py) · [Guardas de dados](../tests/test_guardas_ia.py)
+
+Uma dúvida sobre o próprio score recebe a explicação de como a pontuação é usada na análise. O agente de crédito consulta o limite e processa pedidos autorizados. A entrevista recalcula o score quando a pessoa aceita depois de uma recusa. O fluxo não abre um aumento nem lê o cadastro ao receber uma pergunta isolada sobre a pontuação.
 
 O Jev, da TypeSafe, oferece seleção de intenções entre opções tipadas com probabilidades. Uma integração pode ser avaliada em um corpus rotulado em português. Compare acurácia, pedidos ambíguos resolvidos e p50/p95, incluindo custo de rede e comportamento de fallback. A aplicação atual resolve os percursos verificados com a classificação local. [TypeSafe · System One](https://docs.typesafe.ai/concepts/system-one)
