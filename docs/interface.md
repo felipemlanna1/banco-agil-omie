@@ -1,6 +1,6 @@
 # Interface do atendimento
 
-Organizei a tela em torno da conversa. A marca do Banco Ágil e a identidade do assistente ficam no topo. O histórico e o campo de mensagem fazem parte da mesma área. Informações da sessão e dados fictícios ficam numa área secundária. [Interface](../app.py)
+Organizei a tela em torno da conversa. A marca do Banco Ágil e a identidade de Rafael, o atendente virtual, ficam no topo. O histórico e o campo de mensagem fazem parte da mesma área. Informações da sessão e dados fictícios ficam numa área secundária. [Interface](../app.py)
 
 ## Decisões
 

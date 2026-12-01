@@ -41,6 +41,8 @@ def test_redigir_separa_os_fatos_da_mensagem_e_mantem_o_valor(monkeypatch):
     def pedir(mensagens, **_):
         assert "R$ 1.500,00" in mensagens[0]["content"]
         assert "Preserve exatamente os valores" in mensagens[0]["content"]
+        assert "Você é o Rafael, atendente virtual do Banco Ágil" in mensagens[0]["content"]
+        assert "Em perguntas simples, use uma frase." in mensagens[0]["content"]
         assert mensagens[1]["role"] == "user"
         assert json.loads(mensagens[1]["content"])["mensagem"] == "Quanto posso usar no cartão?"
         return "Você tem R$ 1.500,00 disponíveis.\n\nQuer saber mais sobre o limite?"

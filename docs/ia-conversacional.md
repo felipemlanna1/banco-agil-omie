@@ -39,7 +39,9 @@ BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507 uv run --locked streamlit run app
 
 Abra um atendimento e pergunte, com suas palavras, como recuperar o próprio CPF. Confira se a resposta aborda sua pergunta e mostra **Última resposta · IA local + regras do atendimento**. Em uma nova conversa, peça uma explicação sobre câmbio e diga que prefere continuar sem se identificar. Em outra sessão, escolha consultar o limite, use a identificação fictícia e confira o valor liberado pela ferramenta de crédito.
 
-Envie uma solicitação claramente alheia aos serviços para conferir se o agente reconhece o assunto, explica o limite do atendimento com gentileza e segue sem abrir uma operação. Em uma sessão identificada, pergunte pelo próprio score antes de decidir sobre um aumento. O agente explica o uso do score e deixa o fluxo de aumento aguardando uma solicitação expressa.
+Envie uma solicitação claramente alheia aos serviços para conferir se Rafael reconhece o assunto e explica com gentileza o limite do atendimento. Antes ou depois de se identificar, pergunte pelo próprio score. Rafael informa em uma frase que as regras do banco impedem a consulta pelo chat.
+
+Escolhi dar ao atendente o nome Rafael e pedir respostas curtas em primeira pessoa. Considerei manter o nome do banco como interlocutor e usar um personagem que fizesse apresentações em cada turno. Um nome único identificado como virtual dá continuidade à conversa. Os prompts priorizam a resposta direta e mantêm os dados obrigatórios nos turnos de operação. Para trocar a identificação exibida, ajuste [atendente.py](../banco_agil/atendente.py).
 
 Os prompts de interpretação e redação ficam em `banco_agil/agente_ia.py`. Os controles sobre o conteúdo enviado e recebido ficam em `banco_agil/guardas_ia.py`. Para testar outro arquivo GGUF, mantenha o alias do servidor igual à variável da aplicação e confira a conversa e os fluxos bancários. Nos testes de grafo, os argumentos `interprete` e `redator_integral` de `processar_turno` permitem controlar a saída do modelo sem carregar os pesos.
 

@@ -260,35 +260,62 @@ def test_revisao_de_resposta_incorreta_nao_reexecuta_a_consulta():
     assert "990.000,00" not in repr(primeiro["contexto"]["historico_ia"])
 
 
-def test_duvida_sobre_score_nao_propoe_nem_inicia_aumento():
+@pytest.mark.parametrize(("contexto", "etapa"), [
+    ({"cpf": "01234567899", "etapa": Etapa.ASSUNTO}, Etapa.ASSUNTO),
+    ({"etapa": Etapa.CPF, "identificacao_solicitada": True}, Etapa.CPF),
+])
+@pytest.mark.parametrize("saida", [
+    "Por política do Banco Ágil, não posso informar seu score neste atendimento.",
+    "As regras do Banco Ágil não permitem consultar seu score por aqui.",
+])
+def test_duvida_sobre_score_nao_propoe_nem_inicia_aumento(contexto, etapa, saida):
     banco = BancoDeTeste()
 
-    def responder(_mensagem, _contexto, fatos):
+    def responder(_mensagem, estado, fatos):
+        assert "não solicitou credenciais" in estado.estado
         assert any("Nenhum score foi consultado." in fato for fato in fatos)
-        return "O score é usado para analisar o aumento de limite. A consulta direta à pontuação está fora deste atendimento."
+        return saida
 
     turno = processar_turno(
         mensagem="Antes de decidir se peço crédito maior, onde vejo minha pontuação de crédito?",
-        contexto={"cpf": "01234567899", "etapa": Etapa.ASSUNTO},
+        contexto=contexto,
         banco=banco, interprete=lambda *_: "solicitar_aumento", redator_integral=responder,
     )
     assert turno["origem_resposta"] == "ia_local_e_regras"
-    assert turno["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert turno["resposta"] == saida
+    assert turno["contexto"]["etapa"] == etapa
     assert "opcoes_pendentes" not in turno["contexto"]
     assert banco.consultas == []
 
 
-def test_duvida_sobre_score_rejeita_orientacao_externa_nao_comprovada():
+@pytest.mark.parametrize("redacao", [
+    "Use o processo oficial de uma instituição externa para pedir o score.",
+    "O score é usado para analisar aumentos. Por regras do banco, não posso consultá-lo aqui.",
+    "Pelas regras do banco, não posso consultar seu score, mas posso explicar como funciona.",
+    "Não consigo consultar seu score por aqui.",
+])
+def test_duvida_sobre_score_rejeita_resposta_sem_politica_concisa(redacao):
     banco = BancoDeTeste()
     turno = processar_turno(
         mensagem="Posso consultar meu score?", banco=banco,
-        interprete=lambda *_: "explicar_score", redator_integral=lambda *_: (
-            "Use o processo oficial de uma instituição externa para pedir o score."
-        ),
+        interprete=lambda *_: "explicar_score", redator_integral=lambda *_: redacao,
     )
     assert turno["origem_resposta"] == "contingencia"
-    assert "análise de aumento" in turno["resposta"]
-    assert "instituição externa" not in turno["resposta"]
+    assert turno["resposta"] == "Pelas regras do Banco Ágil, não posso consultar seu score por aqui."
+    assert banco.consultas == []
+
+
+def test_duvida_sobre_score_sem_modelo_responde_so_a_regra(monkeypatch):
+    monkeypatch.delenv("BANCO_AGIL_MODELO_LOCAL", raising=False)
+    banco = BancoDeTeste()
+    turno = processar_turno(
+        mensagem="Eu quero saber qual meu score antes de pedir um aumento.",
+        contexto={"cpf": "01234567899", "etapa": Etapa.ASSUNTO},
+        banco=banco,
+    )
+    assert turno["origem_resposta"] == "regras"
+    assert turno["resposta"] == "Pelas regras do Banco Ágil, não posso consultar seu score por aqui."
+    assert turno["contexto"]["etapa"] == Etapa.ASSUNTO
     assert banco.consultas == []
 
 

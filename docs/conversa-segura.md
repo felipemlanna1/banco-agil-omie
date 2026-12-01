@@ -37,6 +37,6 @@ Verifique que os atalhos aparecem após a identificação, deixam a tela durante
 
 Os testes de integração usam ferramentas monitoradas e dados fictícios. Eles cobrem recuperação de documento sem abrir o cadastro, alegação de autenticação sem sessão válida, pedido de terceiros com sessão válida, intenção inferida que aguarda confirmação e limites autorizados que chegam ao redator sem CPF. Os testes das guardas cobrem identificadores, credenciais e alterações de valores na saída. [Fluxo do agente](../tests/test_fluxo_agente.py) · [Guardas de dados](../tests/test_guardas_ia.py)
 
-Uma dúvida sobre o próprio score recebe a explicação de como a pontuação é usada na análise. O agente de crédito consulta o limite e processa pedidos autorizados. A entrevista recalcula o score quando a pessoa aceita depois de uma recusa. O fluxo não abre um aumento nem lê o cadastro ao receber uma pergunta isolada sobre a pontuação.
+Uma consulta avulsa de score recebe uma frase sobre a regra do banco. O fluxo mantém a sessão e segue sem abrir um aumento ou ler o cadastro. A entrevista recalcula o score quando a pessoa aceita fazê-la depois de uma recusa.
 
 O Jev, da TypeSafe, oferece seleção de intenções entre opções tipadas com probabilidades. Uma integração pode ser avaliada em um corpus rotulado em português. Compare acurácia, pedidos ambíguos resolvidos e p50/p95, incluindo custo de rede e comportamento de fallback. A aplicação atual resolve os percursos verificados com a classificação local. [TypeSafe · System One](https://docs.typesafe.ai/concepts/system-one)

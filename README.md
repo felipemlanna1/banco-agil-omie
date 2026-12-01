@@ -63,7 +63,7 @@ Separei os nós por responsabilidade e mantive a função `processar_turno` como
 - O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
 - O pedido de encerramento pode ser feito durante qualquer etapa. Entradas inválidas, arquivos indisponíveis e falhas de API recebem orientações para continuar ou tentar novamente.
 - A abertura oferece **Consultar limite**, **Pedir aumento** e **Ver cotação**. A escolha inicia a identificação, e os controles de serviço ficam disponíveis após autenticar. Pedidos explícitos de dados de outros clientes recebem uma orientação de privacidade e sugestões de serviços para a própria conta.
-- A interface mantém a identidade **Assistente virtual** durante as transições. No envio, mostra a mensagem com os dados reconhecidos mascarados e sinaliza **Preparando a resposta…** enquanto o turno está em andamento. Entre os turnos, é possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso. [Comportamento da interface](docs/interface.md)
+- Rafael se apresenta como atendente virtual do Banco Ágil e mantém a mesma identidade durante as transições. No envio, a interface mostra a mensagem com dados reconhecidos mascarados e sinaliza **Preparando a resposta…**. Entre os turnos, é possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso. [Comportamento da interface](docs/interface.md)
 
 ## Desafios enfrentados e soluções
 

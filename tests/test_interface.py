@@ -54,6 +54,7 @@ def test_interface_mostra_conversa_publica_e_mascara_dados_durante_identificacao
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
     ui = AppTest.from_file(APP, default_timeout=15).run()
     abertura = ui.session_state.historico[0][1].casefold()
+    assert "sou o rafael, atendente virtual do banco ágil" in abertura
     assert "como posso ajudar" in abertura and "cpf" not in abertura
 
     saudacao = "Oi, tudo bem?"
@@ -62,6 +63,9 @@ def test_interface_mostra_conversa_publica_e_mascara_dados_durante_identificacao
     assert any(elemento.value == saudacao for elemento in ui.text)
     replica = ui.session_state.historico[-1][1].casefold()
     assert "tudo bem" in replica and "cpf" not in replica
+
+    ui.chat_input[0].set_value("Como você se chama?").run()
+    assert ui.session_state.historico[-1][1] == "Sou o Rafael, atendente virtual do Banco Ágil."
 
     pergunta = "Quais serviços o Banco Ágil oferece?"
     ui.chat_input[0].set_value(pergunta).run()
@@ -190,7 +194,10 @@ def test_identidade_fixa_e_controles_usam_fluxo_da_conversa(tmp_path, monkeypatc
 
     def verificar_identidade(fase):
         assert ui.session_state.turno["fase"] == fase
-        assert [legenda.value for legenda in ui.caption if "Assistente virtual" in legenda.value] == ["Assistente virtual"]
+        assert [legenda.value for legenda in ui.caption if "Assistente virtual" in legenda.value] == [
+            "Rafael · Assistente virtual",
+        ]
+        assert any(legenda.value == "Rafael" for legenda in ui.caption)
         assert {legenda.value for legenda in ui.caption}.isdisjoint({"Triagem", "Crédito", "Entrevista de crédito", "Câmbio"})
 
     verificar_identidade(Fase.TRIAGEM)

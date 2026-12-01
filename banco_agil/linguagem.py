@@ -4,6 +4,7 @@ from decimal import Decimal
 import re
 from unicodedata import combining, normalize
 
+from banco_agil.atendente import APRESENTACAO_ATENDENTE
 from banco_agil.negocio import ler_dinheiro
 
 
@@ -56,9 +57,13 @@ _PERGUNTA_DE_DEMO = re.compile(
 _PERGUNTA_DE_ACESSO = re.compile(
     r"\bcomo (?:faco (?:para |pra ))?(?:me identifico|me identificar|entro|entrar|autenticar)\b"
 )
+_PERGUNTA_IDENTIDADE_ATENDENTE = re.compile(
+    r"(?:e )?(?:quem (?:e voce|voce e)|(?:qual e |qual )?(?:o )?seu nome|como (?:voce )?se chama|"
+    r"como (?:devo|posso) (?:te chamar|chamar voce)(?: aqui(?: no chat)?)?)"
+)
 _PERGUNTA_DE_AJUDA = re.compile(
     r"(?:como (?:isso funciona|funciona(?: (?:o banco agil|o atendimento))?|comeco|comecar)|"
-    r"quem (?:e voce|voce e)|por onde comeco|pode me ajudar|preciso de ajuda)"
+    r"por onde comeco|pode me ajudar|preciso de ajuda)"
 )
 PEDIDO_DE_ATENDIMENTO = re.compile(
     r"\b(?:quero|queria|preciso|gostaria|posso|pode|podem|da (?:para|pra)|"
@@ -90,7 +95,7 @@ def sem_saudacao_inicial(texto: str) -> str:
 def resposta_publica(texto: str) -> str | None:
     """Responde somente sobre o atendimento, sem interpretar a operação da conta."""
     if not texto:
-        return "Olá! Sou o assistente virtual do Banco Ágil. Como posso ajudar?"
+        return f"Olá! {APRESENTACAO_ATENDENTE} Como posso ajudar?"
     if SAUDACAO.fullmatch(texto):
         if "tudo" in texto or "como vai" in texto:
             return "Olá! Tudo bem por aqui, obrigado por perguntar. Como posso ajudar?"
@@ -114,8 +119,10 @@ def resposta_publica(texto: str) -> str | None:
         return "Esta é uma demonstração com dados fictícios. Você encontra os dados no botão Dados para testar."
     if _PERGUNTA_DE_ACESSO.search(texto):
         return "Para se identificar, envie seu CPF primeiro. Em seguida, eu peço sua data de nascimento para conferir os dois dados juntos."
+    if _PERGUNTA_IDENTIDADE_ATENDENTE.fullmatch(texto):
+        return APRESENTACAO_ATENDENTE
     if _PERGUNTA_DE_AJUDA.fullmatch(texto):
-        return f"Sou o assistente virtual do Banco Ágil. {ESCOLHA_SERVICO}"
+        return ESCOLHA_SERVICO
     return None
 
 

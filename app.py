@@ -7,6 +7,7 @@ import re
 
 import streamlit as st
 
+from banco_agil.atendente import NOME_ATENDENTE
 from banco_agil.dados import preparar_dados
 from banco_agil.fluxo import ACOES_CLIENTE, LIMITE_MENSAGEM, Etapa, Fase, processar_turno
 from banco_agil.guardas_ia import omitir_identidade_declarada
@@ -98,7 +99,7 @@ def exibir_mensagem(papel: str, texto: str, indice: int, origem: str | None) -> 
     avatar = ":material/person:" if usuario else ":material/account_balance:"
     chave = f"mensagem_{'usuario' if usuario else 'assistente'}_{indice}"
     with st.container(key=chave), st.chat_message(papel, avatar=avatar):
-        st.caption("Você" if usuario else "Banco Ágil")
+        st.caption("Você" if usuario else NOME_ATENDENTE)
         if usuario:
             st.text(texto)
         else:
@@ -231,7 +232,7 @@ def main() -> None:
     with coluna_chat, st.container(key="conversa_banco"):
         with st.container(key="cabecalho_banco"):
             st.header("Atendimento", anchor=False)
-            st.caption("Assistente virtual")
+            st.caption(f"{NOME_ATENDENTE} · Assistente virtual")
         servico_publico = None
         confirmacao = None
         with st.container(key="historico_banco", height=410, border=False, autoscroll=True):

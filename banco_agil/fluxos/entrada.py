@@ -24,6 +24,7 @@ PEDIDO_DE_SAIDA = re.compile(
 CPF_NO_ASSUNTO = re.compile(r"(?<!\d)\d{3}[. -]?\d{3}[. -]?\d{3}[. -]?\d{2}(?!\d)")
 TEMA_SCORE = re.compile(r"\b(?:score|escore|pontuacao de credito|nota de credito)\b")
 DUVIDA_SCORE = re.compile(r"\b(?:qual|como|quanto|saber|ver|vejo|consultar|explicar|entender|mostrar|encontrar|encontro)\b")
+REGRA_CONSULTA_SCORE = "Pelas regras do Banco Ágil, não posso consultar seu score por aqui."
 RECUSA_IDENTIFICACAO = re.compile(
     r"\b(?:nao (?:quero|vou|desejo|pretendo|gostaria de)|prefiro nao) "
     r"(?:me (?:identificar|autenticar)|"
@@ -100,13 +101,13 @@ def explicar_score(estado: EstadoTurno) -> Atualizacao:
     sessao.pop("moeda_mencionada", None)
     return avancar(
         estado["fase"], sessao,
-        "O score é usado na análise de aumento de limite. Este atendimento não oferece consulta avulsa à pontuação. "
-        "Posso explicar como ela entra na avaliação.",
+        REGRA_CONSULTA_SCORE,
         fatos=(
-            "Consulta avulsa de score não está disponível, mesmo para a própria conta identificada. Nenhum score foi consultado.",
-            "O score é usado na análise de um pedido de aumento. Se um pedido for recusado, uma entrevista opcional pode recalcular o score.",
-            "Explique o uso do score nesta demonstração. Não sugira um processo externo. "
-            "Responda sem abrir um pedido, solicitar valor ou pedir identificação.",
+            REGRA_CONSULTA_SCORE,
+            (
+                "Nenhum score foi consultado. Diga apenas em uma frase curta que as regras do banco "
+                "não permitem consultar o score por aqui. Evite explicar o uso do score, pedir dados ou oferecer qualquer ação."
+            ),
         ),
     )
 

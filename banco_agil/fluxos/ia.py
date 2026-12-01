@@ -6,11 +6,31 @@ from langgraph.runtime import Runtime
 
 from banco_agil import agente_ia
 from banco_agil.conversa_ia import pode_redigir, resposta_valida
-from banco_agil.fluxos.entrada import OFERECE_CPF, PEDIDO_DE_SAIDA, RECUSA_IDENTIFICACAO, TEMA_SCORE
-from banco_agil.fluxos.estado import TAREFAS_DA_ETAPA, Atualizacao, EstadoTurno, Etapa, Fase, Ferramentas, Sessao, avancar
+from banco_agil.fluxos.entrada import (
+    DUVIDA_SCORE,
+    OFERECE_CPF,
+    PEDIDO_DE_SAIDA,
+    RECUSA_IDENTIFICACAO,
+    REGRA_CONSULTA_SCORE,
+    TEMA_SCORE,
+)
+from banco_agil.fluxos.estado import (
+    TAREFAS_DA_ETAPA,
+    Atualizacao,
+    EstadoTurno,
+    Etapa,
+    Fase,
+    Ferramentas,
+    Sessao,
+    avancar,
+)
 from banco_agil.guardas_ia import resposta_autorizada, sanear_mensagem
-from banco_agil.linguagem import PEDIDO_DADOS_DE_TERCEIROS, VOLTAR_OPCOES, resposta_publica, texto_simples
-
+from banco_agil.linguagem import (
+    PEDIDO_DADOS_DE_TERCEIROS,
+    VOLTAR_OPCOES,
+    resposta_publica,
+    texto_simples,
+)
 
 LIMITE_MEMORIA_IA = 15
 _INTENCOES_PUBLICAS = {
@@ -94,6 +114,8 @@ def interpretar_com_ia(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> At
         return atualizacao
     if PEDIDO_DE_SAIDA.fullmatch(texto) or VOLTAR_OPCOES.fullmatch(texto) or PEDIDO_DADOS_DE_TERCEIROS.search(texto):
         return atualizacao
+    if TEMA_SCORE.search(texto) and DUVIDA_SCORE.search(texto):
+        return atualizacao
     # During credential collection only interpret public purposes, never operations.
     opcoes = _INTENCOES_LIVRES if etapa != Etapa.NASCIMENTO else _INTENCOES_PUBLICAS
     intencao = ferramentas.entender(entrada, agente_ia.ContextoAgente(contexto, historico), opcoes)
@@ -148,10 +170,12 @@ def redigir_resposta_do_turno(estado: EstadoTurno, runtime: Runtime[Ferramentas]
             fatos += (f"O serviço solicitado é {servico}. Consulta de saldo bancário está fora do atendimento.",)
     if not fatos and sessao.get("identificacao_recusada"):
         fatos = ("A pessoa prefere ajuda pública sem identificação. Explique o tema ou faça uma pergunta útil. Não volte a pedir CPF.",)
+    consulta_score = REGRA_CONSULTA_SCORE in fatos
     autenticado = bool(sessao.get("cpf"))
     intencao = estado.get("intencao_ia")
     coleta_autorizada = (
         not autenticado
+        and not consulta_score
         and intencao not in {"documento", "privacidade", "fora_escopo", "explicar_score"}
         and (etapa == Etapa.NASCIMENTO or bool(sessao.get("identificacao_solicitada")))
         and not any("recusada" in fato for fato in fatos)
@@ -164,13 +188,16 @@ def redigir_resposta_do_turno(estado: EstadoTurno, runtime: Runtime[Ferramentas]
         contexto += " A identificação já está completa. Não solicite CPF nem data de nascimento."
     if (tema := sessao.get("assunto_identificacao")) and not autenticado:
         contexto += f" Tema público atual: {tema}."
+    if consulta_score:
+        contexto += " Responda em uma frase curta, ligando as regras do banco diretamente à impossibilidade de consultar o score."
     entrada = estado["mensagem_ia"]
     historico = estado.get("historico_ia", ())
     texto = redigir(entrada, agente_ia.ContextoAgente(contexto, historico), fatos)
     aceito = bool(texto and validar_redacao(texto, fatos, sessao, coleta_autorizada, intencao))
     if texto and not aceito:
+        formato = "uma frase curta" if consulta_score else "até duas frases"
         revisao = (
-            f"{contexto} Revise a resposta em até duas frases. "
+            f"{contexto} Revise a resposta em {formato}. "
             "Use apenas os fatos fornecidos. Omita exemplos, números extras e ações sem autorização."
         )
         texto = redigir(entrada, agente_ia.ContextoAgente(revisao, historico, revisao=True), fatos)
@@ -191,6 +218,29 @@ _TERMOS_DE_CONFIRMACAO = {
     "solicitar_aumento": r"\b(?:aument[oa]r?|ampliar|elevar)\b[^.!?]{0,42}\blimite\b",
     "cambio": r"\b(?:cotacao|cambio|moeda)\b",
 }
+
+
+_REGRA_DO_BANCO = re.compile(r"\b(?:regras?|politicas?|normas?) (?:internas? )?(?:do|deste) banco\b")
+_NEGATIVA_SCORE = re.compile(
+    r"\b(?:indisponivel|nao (?:esta disponivel|e permitid[oa]|pode ser consultad[oa]|"
+    r"consulto|consultamos|informo|informamos|divulgo|divulgamos|permitem?|permitimos|oferecem?|oferecemos)|"
+    r"nao (?:e possivel|e permitido|posso|podemos|pode|consigo|conseguimos) "
+    r"(?:consultar|informar|mostrar|ver|divulgar))\b"
+)
+_ASSUNTO_ADICIONAL_SCORE = re.compile(
+    r"\b(?:analise|avaliacao|entrevista|aumento|limite|identificacao|cpf|extern[oa]s?|"
+    r"mas|porem|procure|recomendo|(?:posso|podemos) (?:ajudar|explicar|orientar))\b"
+)
+
+
+def validar_politica_score(texto: str, simples: str) -> bool:
+    return (
+        len(texto) <= 140
+        and not any(pontuacao in texto.removesuffix(".") for pontuacao in ".!?;:")
+        and texto.count(",") <= 1
+        and bool(TEMA_SCORE.search(simples) and _REGRA_DO_BANCO.search(simples) and _NEGATIVA_SCORE.search(simples))
+        and not _ASSUNTO_ADICIONAL_SCORE.search(simples)
+    )
 
 
 def validar_redacao(
@@ -218,13 +268,8 @@ def validar_redacao(
         or re.search(r"\b(?:nao (?:entendi|compreendi)|outras operacoes financeiras)\b", simples)
     ):
         return False
-    if any(fato.startswith("Consulta avulsa de score") for fato in fatos) and (
-        not TEMA_SCORE.search(simples)
-        or not re.search(r"\b(?:analise|analisar|avaliacao|avaliar)\b", simples)
-        or re.search(r"\b(?:extern[oa]s?|instituic(?:ao|oes)|processo oficial)\b", simples)
-        or re.search(r"\b(?:qual|informe|digite)\b[^.!?]{0,45}\b(?:valor|limite total)\b", simples)
-    ):
-        return False
+    if REGRA_CONSULTA_SCORE in fatos:
+        return validar_politica_score(texto, simples)
     if any(fato.startswith("Explicação pública de cambio.") for fato in fatos) and re.search(
         r"\b(?:multipli\w+|divid\w+|some|subtrai\w+)\b", simples
     ):

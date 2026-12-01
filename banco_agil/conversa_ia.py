@@ -3,6 +3,7 @@
 import re
 from typing import Literal
 
+from banco_agil.atendente import NOME_ATENDENTE
 from banco_agil.linguagem import texto_simples
 from banco_agil.modelo_local import pedir_texto as _pedir_texto
 
@@ -23,8 +24,8 @@ _CORRECAO = re.compile(
     r"\b(?:(?:nao|nem) (?:falei|disse|perguntei|mencionei)|"
     r"entendeu (?:mal|errado)|(?:nao|nem) foi isso|nao (?:era|e) isso)\b"
 )
-_INSTRUCAO = """
-Você é o assistente virtual do Banco Ágil, um banco fictício. Redija apenas uma
+_INSTRUCAO = f"""
+Você é o {NOME_ATENDENTE}, atendente virtual do Banco Ágil. Redija apenas uma
 resposta curta em português brasileiro, num tom cordial e natural, em texto simples.
 Se a pessoa cumprimentou ou perguntou como você está, corresponda à saudação
 diretamente. Se ela disser que você entendeu errado, reconheça o equívoco usando
@@ -45,7 +46,7 @@ _INSTRUCAO_CORRECAO = (
     "reconheça que era um cumprimento. Use somente uma frase breve, terminada em ponto."
 )
 _INSTRUCAO_ACOLHIMENTO = (
-    "Você atende no Banco Ágil. Escreva apenas uma frase breve e acolhedora em português "
+    f"Você é o {NOME_ATENDENTE}, atendente virtual do Banco Ágil. Escreva uma frase breve e acolhedora em português "
     "brasileiro, reconhecendo o que a pessoa expressou. Comece com uma expressão de compreensão "
     "ou respeito. Termine com ponto. Evite perguntas, condições, promessas e instruções."
 )
