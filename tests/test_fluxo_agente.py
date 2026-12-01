@@ -56,7 +56,8 @@ def test_sugestao_ou_alegacao_de_identidade_pelo_modelo_nao_libera_consulta():
     assert banco.consultas == []
 
 
-def test_intencao_inferida_pede_confirmacao_e_consulta_apenas_a_conta_da_sessao():
+@pytest.mark.parametrize("consentimento", ["sim", "Sim, quero consultar meu limite."])
+def test_intencao_inferida_pede_confirmacao_e_consulta_apenas_a_conta_da_sessao(consentimento):
     cpf = "01234567899"
     banco = BancoDeTeste()
     primeira = processar_turno(
@@ -75,11 +76,22 @@ def test_intencao_inferida_pede_confirmacao_e_consulta_apenas_a_conta_da_sessao(
         return "O limite vigente da sua conta é de R$ 1.000,00."
 
     resultado = processar_turno(
-        mensagem="sim", contexto=primeira["contexto"], banco=banco,
+        mensagem=consentimento, contexto=primeira["contexto"], banco=banco,
         interprete=lambda *_: "consultar_limite", redator_integral=responder,
     )
     assert banco.consultas == [cpf]
     assert resultado["origem_resposta"] == "ia_local_e_regras"
+
+
+@pytest.mark.parametrize("resposta", ["Sim, mas não quero consultar agora.", "Sim, quero pedir aumento de limite."])
+def test_sim_com_ressalva_nao_autoriza_acao_pendente(resposta):
+    banco = BancoDeTeste()
+    resultado = processar_turno(
+        mensagem=resposta, banco=banco,
+        contexto={"cpf": "01234567899", "etapa": Etapa.ASSUNTO, "opcoes_pendentes": ("consultar_limite",)},
+    )
+    assert banco.consultas == []
+    assert resultado["contexto"]["etapa"] == Etapa.ASSUNTO
 
 
 @pytest.mark.parametrize("opcao", ["documento", "privacidade"])

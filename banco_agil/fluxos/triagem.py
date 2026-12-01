@@ -113,6 +113,7 @@ _PEDIDO_DIRETO_CAMBIO = re.compile(
     rf"(?:{_PEDIDO_POLIDO})?(?:(?:consultar|ver|saber) )?(?:(?:uma|a) )?"
     r"(?:cambio|cotacao)(?:,? por favor)?"
 )
+_CONFIRMACAO_COM_PEDIDO = re.compile(r"^sim,?\s+(?P<pedido>.+)$")
 ESCOLHAS = {
     "1": 0, "opcao 1": 0, "primeira": 0, "a primeira": 0, "primeira opcao": 0,
     "2": 1, "opcao 2": 1, "segunda": 1, "a segunda": 1, "segunda opcao": 1,
@@ -212,8 +213,16 @@ def intencao_no_contexto(
     classificar: Callable[[str], Intencao],
 ) -> IntencaoLocal:
     pendentes = sessao.get("opcoes_pendentes", ())
-    if len(pendentes) == 1 and texto in {"sim", "sim, pode", "sim, por favor", "confirmo", "pode confirmar"}:
-        return IntencaoLocal(pendentes[0])
+    if len(pendentes) == 1:
+        acao = pendentes[0]
+        if texto in {"sim", "sim, pode", "sim, por favor", "confirmo", "pode confirmar"}:
+            return IntencaoLocal(acao)
+        if confirmacao := _CONFIRMACAO_COM_PEDIDO.fullmatch(texto):
+            pedido = confirmacao["pedido"]
+            nomeada = interpretar_localmente(pedido)
+            if nomeada and nomeada.acao == acao and pedido_direto(pedido, nomeada):
+                return nomeada
+            return IntencaoLocal("desconhecida")
     if len(pendentes) > 1 and (indice := ESCOLHAS.get(texto)) is not None:
         if indice >= len(pendentes):
             return IntencaoLocal("esclarecer", sessao.get("moeda_mencionada"), pendentes)
