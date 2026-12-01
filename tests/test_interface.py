@@ -9,7 +9,7 @@ from banco_agil.fluxo import Etapa, Fase
 
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
-SUGESTOES_PUBLICAS = {"Quais serviços estão disponíveis?", "Como começo?"}
+SUGESTOES_PUBLICAS = {"Consultar limite", "Pedir aumento", "Ver cotação"}
 
 
 def test_historico_mascara_identificadores_ao_lado_de_texto_livre():
@@ -110,20 +110,49 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
         assert list(csv.DictReader(arquivo)) == []
 
 
-def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pedido", ["consultar limite", "solicitar aumento de limite", "câmbio"])
+def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_path, monkeypatch, pedido):
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
     ui = AppTest.from_file(APP, default_timeout=15).run()
-    pergunta = "Quais serviços estão disponíveis?"
-    next(botao for botao in ui.button if botao.label == pergunta).click().run()
+    ui.chat_input[0].set_value("Oi, tudo bem?").run()
+    assert {botao.label for botao in ui.button} >= SUGESTOES_PUBLICAS
+    ui.button(key=f"servico-publico-{pedido}").click().run()
 
-    assert ui.session_state.historico[-2] == ("user", pergunta)
+    assert ui.session_state.historico[-2] == ("user", pedido)
     resposta = ui.session_state.historico[-1][1].casefold()
-    assert "limite" in resposta and "cotação" in resposta and "cpf" not in resposta
-    assert ui.session_state.turno["contexto"] == {"etapa": Etapa.CPF}
+    assert "cpf" in resposta and "dados para testar" in resposta and "r$" not in resposta
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.CPF
+    assert "cpf" not in ui.session_state.turno["contexto"]
     botoes = {botao.label for botao in ui.button}
-    assert botoes.isdisjoint(SUGESTOES_PUBLICAS | {"Consultar limite", "Pedir aumento", "Ver cotação"})
+    assert botoes.isdisjoint(SUGESTOES_PUBLICAS)
     ui.run()
-    assert [texto for papel, texto in ui.session_state.historico if papel == "user"] == [pergunta]
+    assert [texto for papel, texto in ui.session_state.historico if papel == "user"] == [
+        "Oi, tudo bem?", pedido,
+    ]
+    ui.chat_input[0].set_value("01234567899").run()
+    assert any("DD/MM/AAAA" in legenda.value for legenda in ui.caption)
+
+
+def test_erro_inesperado_limpa_envio_e_reabilita_conversa(tmp_path, monkeypatch):
+    from banco_agil import fluxo
+
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    ui = AppTest.from_file(APP, default_timeout=15).run()
+    chamadas = []
+
+    def falhar(**turno):
+        chamadas.append(turno["mensagem"])
+        raise RuntimeError
+
+    monkeypatch.setattr(fluxo, "processar_turno", falhar)
+    ui.chat_input[0].set_value("Oi").run()
+    assert chamadas == ["Oi"]
+    assert ui.session_state.historico[-2] == ("user", "Oi")
+    assert "Houve uma falha" in ui.session_state.historico[-1][1]
+    assert "mensagem_pendente" not in ui.session_state
+    assert not ui.chat_input[0].disabled
+    ui.run()
+    assert chamadas == ["Oi"]
 
 
 def test_interface_exibe_texto_literal_do_usuario(tmp_path, monkeypatch):

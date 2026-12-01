@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-Simulação de atendimento bancário para o desafio técnico da Omie. O cliente pode começar com uma saudação ou uma pergunta sobre a demonstração. Com o modelo local ativado, o assistente redige respostas às saudações e mensagens abertas considerando a última troca pública. Para usar os serviços, o cliente se identifica com CPF e data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
+Simulação de atendimento bancário para o desafio técnico da Omie. O cliente pode começar escolhendo um serviço, digitando uma saudação ou perguntando sobre a demonstração. Com o modelo local ativado, o assistente redige respostas às saudações e mensagens abertas considerando a última troca pública. Para usar os serviços, o cliente se identifica com CPF e data de nascimento fictícios. No mesmo chat, pode consultar ou pedir um aumento de limite, fazer uma entrevista de crédito e consultar câmbio em tempo real.
 
 ## Arquitetura
 
@@ -46,7 +46,8 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 - A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
 - O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
 - O pedido de encerramento pode ser feito durante qualquer etapa. Entradas inválidas, arquivos indisponíveis e falhas de API recebem orientações para continuar ou tentar novamente.
-- A interface mantém a identidade **Assistente virtual** durante as transições. Atalhos aparecem após autenticar. É possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso.
+- A abertura oferece **Consultar limite**, **Pedir aumento** e **Ver cotação**. A escolha inicia a identificação, e os controles de serviço ficam disponíveis após autenticar. Pedidos explícitos de dados de outros clientes recebem uma orientação de privacidade e sugestões de serviços para a própria conta.
+- A interface mantém a identidade **Assistente virtual** durante as transições. No envio, mostra a mensagem com os dados reconhecidos mascarados e sinaliza **Preparando a resposta…** enquanto o turno está em andamento. Entre os turnos, é possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso. [Comportamento da interface](docs/interface.md)
 
 ## Desafios enfrentados e soluções
 
@@ -84,7 +85,8 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
 - **Câmbio.** Em uma nova conversa, autentique-se e digite `cotação do dólar`. O valor exibido depende da hora da consulta.
 - **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
-- **Abertura.** Digite uma saudação ou pergunte quais serviços estão disponíveis. A mensagem fica no histórico e a resposta explica como o chat pode ajudar. Em seguida, peça seu limite e veja em que momento a identificação é necessária.
+- **Abertura.** Digite uma saudação e veja que as sugestões continuam disponíveis para orientar a conversa. Selecione **Consultar limite**. Siga o pedido de CPF e depois informe a data de nascimento fictícia. Após a confirmação, use o atalho de consulta.
+- **Privacidade e orientação.** Em um atendimento novo, pergunte pelos dados de outros clientes. A triagem explica a restrição e indica serviços que a pessoa pode usar após se identificar.
 - **Conversa.** Depois de autenticar, pergunte pelo limite e pela cotação na mesma frase. Escolha por onde começar. Para sair, use o botão ou escreva “Pode encerrar meu atendimento, por favor?”.
 - **Dados.** Use `BANCO_AGIL_DADOS_DIR` na interface para apontar para outra pasta de trabalho. Ao abrir uma nova conversa, o histórico gravado continua disponível. Em caso de arquivo ausente na base existente, restaure a cópia de segurança ou escolha uma pasta nova para uma demonstração independente.
 - **Ambiente.** O Streamlit abre em `127.0.0.1` por padrão. Use os dados fictícios exibidos na interface.
@@ -117,9 +119,9 @@ Use a mesma leitura oculta para `AWESOMEAPI_KEY`, se necessário. Para habilitar
 
 | Cenário | O que observar |
 | --- | --- |
-| **Redação local.** Em um novo atendimento, digite “Ola como estao as coisas?” e depois “Uai mas nem falei sobre isso”. | Resposta à saudação, reconhecimento da correção e referência à última troca. A interface indica **Última resposta · IA local**. Avalie o sentido, a concisão e o tom. |
+| **Redação local.** Em um novo atendimento, digite “Ola como estao as coisas?” e depois “Uai mas nem falei sobre isso”. | A mensagem enviada aparece antes da resposta. Durante a geração, o chat informa **Preparando a resposta…** e pausa o envio. Observe a resposta à saudação, o reconhecimento da correção e a origem **Última resposta · IA local**. Avalie o sentido, a concisão e o tom. |
 | **Regra de negócio.** Antes de informar os dados fictícios, escreva “Quero consultar meu limite”. | A triagem pede CPF e data e indica **regras do atendimento**. Depois de identificar-se, o limite vem da base de trabalho. Em uma base nova, o limite da demonstração é R$ 1.000,00. |
-| **Contingência.** Abra o app sem `BANCO_AGIL_MODELO_LOCAL` e repita a saudação. | O chat usa a resposta local e mantém disponíveis os fluxos de autenticação, crédito e câmbio. |
+| **Contingência.** Abra o app sem `BANCO_AGIL_MODELO_LOCAL` e repita a saudação. | O chat usa as regras de atendimento e mantém disponíveis as sugestões da abertura e os fluxos de autenticação, crédito e câmbio. |
 | **Gemini.** Com a chave configurada, digite “Gostaria de conferir quanto posso usar do meu cartão.” depois de autenticar. | A categoria esperada é `consultar_limite`. A resposta visível é produzida pelas regras após o encaminhamento. O comando abaixo mede o classificador diretamente. |
 
 Para comparar dois modelos, repita os mesmos cenários em sessões novas. Registre a versão do modelo, quantos casos tiveram o sentido esperado, quantos entraram em contingência e o tempo entre envio e resposta. Para a classificação, compare a ação retornada com a esperada. O comando usa somente uma frase sintética e imprime a categoria e a latência.

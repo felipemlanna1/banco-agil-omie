@@ -8,5 +8,8 @@ textColor = "#132D3B"
 [server]
 address = "127.0.0.1"
 
+[runner]
+fastReruns = false
+
 [browser]
 gatherUsageStats = false

@@ -6,7 +6,7 @@ O Banco Ágil simula atendimento com dados fictícios. A interface Streamlit rec
 
 | Fronteira | Como a aplicação mantém o controle | Onde conferir |
 | --- | --- | --- |
-| Pessoa → navegador | A interface mantém a identidade do assistente virtual, mostra o estado da sessão e oferece atalhos quando a sessão autenticada está livre para escolher um assunto. | `app.py`, `escolher_atalho` e `main` |
+| Pessoa → navegador | A interface mantém a identidade do assistente virtual, mostra o estado da sessão e oferece sugestões públicas na abertura. Uma escolha pública encaminha à identificação. Os atalhos da conta ficam disponíveis quando a sessão autenticada está livre para escolher um assunto. | `app.py`, `escolher_servico_publico`, `escolher_atalho` e `main` |
 | Mensagem → histórico | As mensagens do usuário são exibidas como texto literal. A aplicação mascara os campos de identificação e respostas sensíveis antes de guardar o histórico visual. | `app.py`, `texto_para_historico` e `exibir_mensagem` |
 | Mensagem → agente | A etapa determina o tipo de resposta esperado. Um pedido ambíguo pode gerar uma pergunta antes de encaminhar. A saída tem prioridade sobre a próxima ferramenta. | `banco_agil/fluxo.py`, `rotear_turno` |
 | Agente → modelo local | A redação recebe um texto público curto e, quando disponível, a última troca elegível. O nó usa a resposta em texto simples, preservando a etapa e a identidade da sessão. | [Guia da conversa com IA](ia-conversacional.md) |

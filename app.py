@@ -1,5 +1,6 @@
 """Interface de demonstração do Banco Ágil."""
 
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ from banco_agil.negocio import BancoCsv
 
 
 RAIZ = Path(__file__).resolve().parent
+_logger = logging.getLogger(__name__)
 CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 NASCIMENTO = re.compile(r"(?<!\d)(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})(?!\d)")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b")
@@ -46,10 +48,14 @@ ATALHOS = (
     ("Pedir aumento", "solicitar aumento de limite"),
     ("Ver cotação", "câmbio"),
 )
-PERGUNTAS_INICIAIS = (
-    "Quais serviços estão disponíveis?",
-    "Como começo?",
-)
+ORIENTACAO_DE_ENTRADA = {
+    Etapa.CPF: "Use o CPF fictício em Dados para testar.",
+    Etapa.NASCIMENTO: "Use o formato DD/MM/AAAA.",
+    Etapa.VALOR: "Informe o limite total desejado em reais.",
+    Etapa.CONVITE: "Responda sim ou não para continuar.",
+    Etapa.REANALISE: "Responda sim ou não para reanalisar.",
+    Etapa.MOEDA: "Digite uma moeda, como dólar ou euro.",
+}
 ETAPAS_COM_RASCUNHO = frozenset({
     Etapa.NASCIMENTO, Etapa.VALOR, Etapa.CONVITE, Etapa.RENDA, Etapa.EMPREGO,
     Etapa.DESPESAS, Etapa.DEPENDENTES, Etapa.DIVIDAS, Etapa.REANALISE, Etapa.MOEDA,
@@ -101,27 +107,34 @@ def exibir_marca() -> None:
             st.code("20/05/1990", language=None)
 
 
-def escolher_pergunta_inicial() -> str | None:
+def escolher_servico_publico() -> str | None:
     escolha = None
     with st.container(key="perguntas_banco", horizontal=True):
-        for pergunta in PERGUNTAS_INICIAIS:
-            if st.button(pergunta, key=f"pergunta-{pergunta}"):
-                escolha = pergunta
+        for rotulo, mensagem in ATALHOS:
+            if st.button(rotulo, key=f"servico-publico-{mensagem}"):
+                escolha = mensagem
     return escolha
 
 
-def escolher_atalho() -> str | None:
+INDICADOR_DE_ESPERA = (
+    '<div class="banco-progresso" role="status">'
+    '<span class="banco-progresso-pontos" aria-hidden="true"><i></i><i></i><i></i></span>'
+    '<span>Preparando a resposta…</span></div>'
+)
+
+
+def escolher_atalho(*, ocupado: bool) -> str | None:
     escolhido = None
     with st.container(key="atalhos_banco", border=True):
         st.markdown("**Escolha um serviço**")
         for coluna, (rotulo, mensagem) in zip(st.columns(len(ATALHOS)), ATALHOS, strict=True):
-            if coluna.button(rotulo, key=f"atalho-{mensagem}", width="stretch"):
+            if coluna.button(rotulo, key=f"atalho-{mensagem}", width="stretch", disabled=ocupado):
                 escolhido = mensagem
     return escolhido
 
 
 def reiniciar_conversa() -> None:
-    for chave in ("turno", "historico", "confirmar_reinicio"):
+    for chave in ("turno", "historico", "confirmar_reinicio", "mensagem_pendente"):
         st.session_state.pop(chave, None)
 
 
@@ -132,10 +145,10 @@ def solicitar_reinicio(em_andamento: bool) -> None:
         reiniciar_conversa()
 
 
-def oferecer_reinicio(*, em_andamento: bool) -> None:
+def oferecer_reinicio(*, em_andamento: bool, ocupado: bool) -> None:
     st.button(
         "Novo atendimento", key="novo-atendimento", width="stretch", icon=":material/add:",
-        on_click=solicitar_reinicio, args=(em_andamento,),
+        on_click=solicitar_reinicio, args=(em_andamento,), disabled=ocupado,
     )
     if st.session_state.get("confirmar_reinicio"):
         st.warning("Reiniciar descarta as respostas desta operação em andamento.")
@@ -149,13 +162,16 @@ def oferecer_reinicio(*, em_andamento: bool) -> None:
         )
 
 
-def escolher_comando(*, pode_voltar: bool) -> str | None:
+def escolher_comando(*, pode_voltar: bool, ocupado: bool) -> str | None:
     with st.container(key="controles_banco"):
         clicou_voltar = pode_voltar and st.button(
             "Voltar às opções", help="Cancela a operação atual", key="cancelar-operacao",
-            width="stretch", icon=":material/arrow_back:",
+            width="stretch", icon=":material/arrow_back:", disabled=ocupado,
         )
-        if st.button("Encerrar atendimento", key="encerrar-atendimento", width="stretch", icon=":material/logout:"):
+        if st.button(
+            "Encerrar atendimento", key="encerrar-atendimento", width="stretch",
+            icon=":material/logout:", disabled=ocupado,
+        ):
             return ENCERRAR
         return VOLTAR if clicou_voltar else None
 
@@ -179,8 +195,11 @@ def main() -> None:
         st.session_state.historico = [("assistant", inicial["resposta"])]
 
     turno = st.session_state.turno
+    historico = st.session_state.historico
+    ocupado = "mensagem_pendente" in st.session_state
     contexto = turno["contexto"]
     etapa = contexto.get("etapa")
+    aguardando_cpf = etapa == Etapa.CPF and contexto.get("identificacao_solicitada", False)
     autenticado = bool(contexto.get("cpf"))
     encerrado = turno["fase"] == Fase.ENCERRADO
     escolha_pendente = bool(contexto.get("opcoes_pendentes"))
@@ -192,20 +211,29 @@ def main() -> None:
         with st.container(key="cabecalho_banco"):
             st.header("Atendimento", anchor=False)
             st.caption("Assistente virtual")
-        pergunta = None
+        servico_publico = None
         with st.container(key="historico_banco", height=410, border=False, autoscroll=True):
-            for indice, (papel, texto) in enumerate(st.session_state.historico):
-                exibir_mensagem(papel, texto, indice)
-            if not encerrado and len(st.session_state.historico) == 1:
-                pergunta = escolher_pergunta_inicial()
-        atalho = escolher_atalho() if assunto_livre else None
+            with st.container(key="mensagens_banco"):
+                for indice, (papel, texto) in enumerate(historico):
+                    exibir_mensagem(papel, texto, indice)
+            rodape_do_historico = st.empty()
+            if ocupado:
+                rodape_do_historico.html(INDICADOR_DE_ESPERA)
+            elif not encerrado and not autenticado and etapa == Etapa.CPF and not aguardando_cpf:
+                with rodape_do_historico.container():
+                    servico_publico = escolher_servico_publico()
+        atalho = escolher_atalho(ocupado=ocupado) if assunto_livre else None
         with st.container(key="entrada_banco"):
             if encerrado:
                 st.button(
                     "Novo atendimento", key="novo-apos-encerramento", type="primary",
                     icon=":material/add:", on_click=reiniciar_conversa,
                 )
-            entrada = st.chat_input("Digite sua mensagem", disabled=encerrado, max_chars=LIMITE_MENSAGEM)
+            dica_de_entrada = st.empty()
+            orientacao = ORIENTACAO_DE_ENTRADA.get(etapa)
+            if orientacao and not encerrado and not ocupado and (etapa != Etapa.CPF or aguardando_cpf):
+                dica_de_entrada.caption(orientacao)
+            entrada = st.chat_input("Digite sua mensagem", disabled=encerrado or ocupado, max_chars=LIMITE_MENSAGEM)
 
     comando = None
     with coluna_apoio, st.container(key="apoio_banco"):
@@ -217,23 +245,35 @@ def main() -> None:
                 st.badge("Sessão identificada", color="green", icon=":material/verified_user:")
             else:
                 st.badge("Identificação pendente", color="gray", icon=":material/person:")
-            oferecer_reinicio(em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente)
-            comando = escolher_comando(pode_voltar=autenticado and not assunto_livre)
+            oferecer_reinicio(em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente, ocupado=ocupado)
+            comando = escolher_comando(pode_voltar=autenticado and not assunto_livre, ocupado=ocupado)
         st.divider()
-        if len(st.session_state.historico) > 1:
+        rotulo_de_origem = st.empty()
+        if len(historico) > 1 and not ocupado:
             origem = "IA local" if turno.get("origem_resposta") == "ia_local" else "regras do atendimento"
-            st.caption(f"Última resposta · {origem}")
+            rotulo_de_origem.caption(f"Última resposta · {origem}")
         st.caption("Demonstração. O CPF e a data de nascimento aparecem mascarados no histórico.")
 
-    mensagem = comando or entrada or atalho or pergunta
+    if ocupado:
+        mensagem = st.session_state.pop("mensagem_pendente")
+        try:
+            novo = processar_turno(mensagem=mensagem, fase=turno["fase"], contexto=contexto, banco=banco)
+        except Exception as erro:
+            _logger.error("Falha ao processar turno do atendimento: %s", type(erro).__name__)
+            novo = {
+                **turno, "origem_resposta": "regras",
+                "resposta": "Houve uma falha neste turno. Confira o estado da sua solicitação antes de continuar.",
+            }
+        # O executor é serial. Registra o resultado antes do próximo ponto de rerun.
+        turno.update(novo)
+        historico.append(("assistant", novo["resposta"]))
+        st.rerun()
+
+    mensagem = comando or entrada or atalho or servico_publico
     if mensagem:
-        novo = processar_turno(mensagem=mensagem, fase=turno["fase"], contexto=contexto, banco=banco)
-        st.session_state.turno = novo
         st.session_state.pop("confirmar_reinicio", None)
-        st.session_state.historico.extend([
-            ("user", comando or texto_para_historico(mensagem, etapa)),
-            ("assistant", novo["resposta"]),
-        ])
+        st.session_state.mensagem_pendente = mensagem
+        historico.append(("user", comando or texto_para_historico(mensagem, etapa)))
         st.rerun()
 
 
