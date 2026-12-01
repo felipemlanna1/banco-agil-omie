@@ -32,3 +32,38 @@ BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507 uv run --locked streamlit run app
 Digite as duas frases acima e acompanhe **Última resposta · IA local**. Em seguida, escreva “Quero consultar meu limite”. A triagem pede o CPF e a data de nascimento fictícios. Após a identificação, peça o limite para consultar os valores cadastrados.
 
 O prompt e o limite da redação ficam em `banco_agil/conversa_ia.py`. Mude o prompt quando o tom ou as informações públicas mudarem. Para testar outro arquivo GGUF, mantenha o alias do servidor igual à variável da aplicação e confira novamente a conversa e os fluxos bancários. Nos testes rápidos, injete um redator em `processar_turno` para verificar o comportamento do grafo sem carregar os pesos. A prova do modelo acontece em uma sessão com o servidor ativo.
+
+## Comparação de modelos
+
+Em 1º de dezembro de 2026, medi o tempo do turno do LangGraph até o texto já validado, em um Mac com Apple M4 e 24 GB de RAM. Usei o mesmo prompt, o `llama.cpp` b12870 com Metal, uma requisição por vez e o cache de prompt desativado. Fiz uma solicitação de aquecimento antes da medição e rodei três vezes os mesmos cinco cenários. A comparação de tempo usa os 12 turnos em que os dois modelos produziram uma resposta de IA aceita.
+
+| Modelo | Mediana nos 12 turnos em comum | Faixa observada | Respostas de IA aceitas nos 15 turnos |
+| --- | ---: | ---: | ---: |
+| Qwen3-4B-Instruct-2507 Q4_K_M | 1,77 s | 1,54–3,55 s | 12/15 |
+| Qwen3.5-2B Q4_K_M | 0,62 s | 0,58–0,74 s | 15/15 |
+
+O 2B reduziu a mediana em cerca de 65% na amostra em comum. A medição começa no grafo e termina no retorno da resposta validada. O tempo percebido no navegador inclui a interface e varia com a máquina e a carga.
+
+Mantive o 4B como referência da demonstração pela qualidade. Ao receber “Uai mas nem falei sobre isso” depois de uma saudação, o 4B reconheceu a correção e agradeceu. O 2B voltou a uma pergunta genérica sobre o que conversar e, no pedido vago, ofereceu ajuda sem fazer uma pergunta de esclarecimento. No pedido fora do assunto, a validação do 4B usou a resposta pelas regras nas três repetições. A coluna de respostas aceitas mede a origem da resposta entregue, e a revisão de conteúdo avalia se ela foi útil no contexto.
+
+Os controles de privacidade, identificação e consulta de limite fictício retornaram pelas regras com os dois modelos. Considerei o peso menor pela velocidade, o 4B pela aderência à conversa e uma API em nuvem pela facilidade de instalação. O 4B permanece como padrão do roteiro. O 2B fica como opção para testar a troca. [Modelo 4B](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) · [Modelo 2B](https://huggingface.co/Qwen/Qwen3.5-2B)
+
+### Experimentar o modelo de 2 bilhões
+
+Baixe o [arquivo quantizado fixado na comparação](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf), de cerca de 1,28 GB. Execute um servidor de modelo por vez na porta local 8566.
+
+```bash
+llama-server -m /caminho/Qwen3.5-2B-Q4_K_M.gguf \
+  --alias qwen3.5-2b --host 127.0.0.1 --port 8566 \
+  --parallel 1 --ctx-size 3072 --cache-ram 0 --reasoning off \
+  --chat-template-kwargs '{"enable_thinking":false}' \
+  --no-webui --no-slots --log-disable
+```
+
+Em outro terminal na raiz do repositório, execute:
+
+```bash
+BANCO_AGIL_MODELO_LOCAL=qwen3.5-2b uv run --locked streamlit run app.py
+```
+
+Peça uma resposta de aquecimento e abra uma sessão nova. Repita “Ola como esta?” e “Uai mas nem falei sobre isso” na mesma conversa. Em sessões novas, teste “Boa noite! Como vão as coisas do seu lado?”, “Eu queria entender melhor, sabe?” e “Me conta uma piada sobre futebol?”. Compare o tempo e a utilidade das respostas, e confira se a origem mudou para as regras em algum turno. Os caminhos de privacidade e de consulta autenticada do limite usam a mesma configuração de dados fictícios nos dois testes.

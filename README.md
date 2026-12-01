@@ -72,18 +72,31 @@ Se as regras de crédito mudarem, ajuste a tabela de faixas em [dados_exemplo](d
 
 ## Tutorial de execução e testes
 
-Instale Python 3.12 e [uv](https://docs.astral.sh/uv/getting-started/installation/). Na raiz do projeto, execute:
+O enunciado pede uma interface para testar o atendimento completo e deixa a escolha da stack aberta. LangGraph, Streamlit e Gemini estão entre as sugestões. Escolhi o LangGraph para coordenar os agentes, o Streamlit para a interface e um modelo Qwen servido pelo `llama.cpp` para redigir a abertura no computador do avaliador. O Gemini é opcional para interpretar a intenção dos pedidos autenticados.
+
+### Roteiro do avaliador
+
+Instale Python 3.12 e [uv](https://docs.astral.sh/uv/getting-started/installation/). Clone o repositório público e execute os comandos seguintes.
 
 ```bash
+git clone https://github.com/felipemlanna1/banco-agil-omie.git
+cd banco-agil-omie
 uv sync --locked
 uv run --locked streamlit run app.py
+```
+
+Abra o endereço local exibido pelo Streamlit. Use **Dados para testar** para obter as credenciais fictícias. Comece por **Consultar limite** e verifique o resultado de R$ 1.000,00 após a identificação. O atendimento funciona nesse modo sem chave de IA. Para verificar a redação generativa, siga as instruções para iniciar o modelo no próprio computador e confirme o rótulo **Última resposta · IA local** no chat. [Como iniciar o modelo](docs/ia-conversacional.md)
+
+Abra outro terminal na raiz do projeto para rodar a suíte.
+
+```bash
 uv run --locked pytest -q
 ```
 
 Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_agil`. No Cursor ou no VS Code, execute **Banco Ágil · Chat no terminal** em **Run and Debug** e marque um breakpoint em `rotear_turno`.
 
 - **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
-- **Câmbio.** Em uma nova conversa, autentique-se e digite `cotação do dólar`. O valor exibido depende da hora da consulta.
+- **Câmbio.** Em uma nova conversa, autentique-se e escolha **Ver cotação**. Se recusar os exemplos com “nenhuma dessas”, o chat sugere outras moedas. Se nenhuma opção servir, informe a moeda pelo nome ou código ou volte aos serviços com “mudar de assunto”. Para conferir uma cotação, indique uma moeda, como dólar. O valor exibido depende da hora da consulta.
 - **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
 - **Abertura.** Digite uma saudação e veja que as sugestões continuam disponíveis para orientar a conversa. Selecione **Consultar limite**. Siga o pedido de CPF e depois informe a data de nascimento fictícia. Após a confirmação, use o atalho de consulta.
 - **Privacidade e orientação.** Em um atendimento novo, pergunte pelos dados de outros clientes. A triagem explica a restrição e indica serviços que a pessoa pode usar após se identificar.
@@ -97,7 +110,7 @@ O GitHub Actions verifica Python com Ruff, aplica análise estática de seguran�
 
 | Recurso | Configuração | Como trocar |
 | --- | --- | --- |
-| Redação da abertura, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | Inicie o `llama-server` com outro modelo GGUF de instrução, mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo](docs/ia-conversacional.md) |
+| Redação da abertura, sem chave | Inicie o servidor local e configure `BANCO_AGIL_MODELO_LOCAL=qwen3-4b-instruct-2507`. | O Qwen3.5-2B é uma opção para experimentar menor latência. Mantenha o endereço local e ajuste o alias e a variável para o mesmo valor. [Passo a passo e comparação](docs/ia-conversacional.md#comparação-de-modelos) |
 | Classificação opcional do pedido autenticado | Crie a sua própria chave no Google AI Studio e defina `GEMINI_API_KEY` no terminal. | Defina `GEMINI_MODEL`, por exemplo `gemini-3.5-flash-lite` ou `gemini-3.6-flash`. Escolha um modelo disponível para sua conta que aceite `generateContent` com saída estruturada. [Chave do Gemini](https://ai.google.dev/gemini-api/docs/api-key) · [Catálogo](https://ai.google.dev/gemini-api/docs/models) · [Saída estruturada](https://ai.google.dev/gemini-api/docs/structured-output) |
 | Câmbio | A AwesomeAPI precisa de acesso à internet. Se a sua conta exigir chave, exporte `AWESOMEAPI_KEY` no terminal. | O adaptador em `integracoes.py` valida moeda, valor e horário. |
 
