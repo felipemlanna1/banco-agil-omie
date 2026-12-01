@@ -11,6 +11,12 @@ Escolhi adicionar um nó de redação pública ao LangGraph. O modelo pode acolh
 3. `redigir_localmente` acessa diretamente `127.0.0.1:8566`, define o tamanho da resposta e fornece os fatos públicos no prompt. O modelo tem acesso a texto, sem ferramentas bancárias. A aplicação valida a saída como texto simples e retorna à resposta local se a saída for inválida ou o servidor falhar. A filtragem é uma barreira adicional para a demonstração com dados fictícios.
 4. A interface exibe a origem da última resposta. O nó registra **IA local** após aceitar texto do modelo. As mensagens da autenticação, as regras de crédito e os resultados de câmbio são produzidos em Python. O Gemini, se ativado, segue disponível como intérprete de intenção na triagem autenticada. Ele tem um contrato de saída de categoria e um caminho independente da redação.
 
+## Recusa de identificação
+
+Quando a pessoa prefere seguir sem se identificar, a triagem mantém só o tema da explicação pública, como câmbio ou limite. Um CPF pendente é descartado e o contador de tentativas é preservado. A triagem explica a exigência da demonstração, oferece uma explicação geral e aguarda que a pessoa escolha se quer retomar a identificação.
+
+Escolhi fazer a IA local redigir apenas uma frase de acolhimento. Ela recebe uma descrição interna da recusa ou da pergunta sobre outro jeito. O texto digitado e os documentos ficam no fluxo da aplicação. A triagem fornece a política e a orientação específicas do serviço. O rótulo **IA local + regras do atendimento** indica quando a frase gerada foi aceita. A resposta pelas regras continua disponível quando o modelo está ausente ou a frase produzida sai desse limite.
+
 ## Executar com o mesmo modelo
 
 Use o binário `llama-server` do seu sistema e o arquivo `Qwen3-4B-Instruct-2507-Q4_K_M.gguf`. O download do modelo ocupa cerca de 2,5 GB. [Versão do llama.cpp](https://github.com/ggml-org/llama.cpp/releases/tag/b12870) · [Modelo da Qwen](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507) · [Arquivo quantizado](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)

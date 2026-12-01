@@ -4,11 +4,13 @@ from http.client import HTTPConnection, HTTPException
 import json
 import os
 import re
+from typing import Literal
 
 from banco_agil.linguagem import texto_simples
 
 
 LIMITE_TEXTO = 320
+EventoIdentificacao = Literal["recusa", "alternativa"]
 _SINAIS_PRIVADOS = re.compile(
     r"\d|[@/<>]|\b(?:https?|www|cpf|cnpj|rg|senha|token|chave|pix|"
     r"nascimento|nasci|telefone|celular|endereco|cep|me chamo|meu nome|"
@@ -45,6 +47,20 @@ _INSTRUCAO_CORRECAO = (
     "específica, usando o que ela realmente disse na troca anterior. Se ela só cumprimentou, "
     "reconheça que era um cumprimento. Use somente uma frase breve, terminada em ponto."
 )
+_INSTRUCAO_ACOLHIMENTO = (
+    "Você atende no Banco Ágil. Escreva apenas uma frase breve e acolhedora em português "
+    "brasileiro, reconhecendo o que a pessoa expressou. Comece com uma expressão de compreensão "
+    "ou respeito. Termine com ponto. Evite perguntas, condições, promessas e instruções."
+)
+_EVENTO_IDENTIFICACAO = {
+    "recusa": "A pessoa prefere seguir sem se identificar.",
+    "alternativa": "A pessoa prefere não se identificar e quer entender se existe outro jeito.",
+}
+_ACOLHIMENTO_INICIAL = re.compile(r"^(?:tudo bem|entendo|compreendo|respeito|sem problema)\b")
+_ACOLHIMENTO_RESERVAS = re.compile(
+    r"\b(?:pod\w*|posso|precis\w*|necess\w*|obrigator\w*|disponiv\w*|alternativ\w*|"
+    r"servic\w*|cotac\w*|acesso|conta|credito|cambio|cadastro|dados)\b"
+)
 
 
 def pode_redigir(texto: str) -> bool:
@@ -61,11 +77,19 @@ def resposta_valida(resposta: str) -> bool:
     )
 
 
-def redigir_localmente(mensagem: str, anterior: tuple[str, str] | None) -> str | None:
-    modelo = os.getenv("BANCO_AGIL_MODELO_LOCAL")
-    if not modelo:
-        return None
+def acolhimento_valido(resposta: str) -> bool:
+    texto = texto_simples(resposta)
+    return (
+        len(resposta) <= 110
+        and resposta_valida(resposta)
+        and resposta.endswith(".")
+        and not any(sinal in resposta[:-1] for sinal in ".!?")
+        and bool(_ACOLHIMENTO_INICIAL.search(texto))
+        and not _ACOLHIMENTO_RESERVAS.search(texto)
+    )
 
+
+def redigir_localmente(mensagem: str, anterior: tuple[str, str] | None) -> str | None:
     instrucao = _INSTRUCAO
     if anterior and _CORRECAO.search(texto_simples(mensagem)):
         instrucao += _INSTRUCAO_CORRECAO
@@ -76,13 +100,28 @@ def redigir_localmente(mensagem: str, anterior: tuple[str, str] | None) -> str |
             {"role": "assistant", "content": anterior[1]},
         ])
     mensagens.append({"role": "user", "content": mensagem})
+    return _pedir_texto(mensagens, max_tokens=80)
+
+
+def redigir_acolhimento_identificacao(evento: EventoIdentificacao) -> str | None:
+    return _pedir_texto([
+        {"role": "system", "content": _INSTRUCAO_ACOLHIMENTO},
+        {"role": "user", "content": _EVENTO_IDENTIFICACAO[evento]},
+    ], max_tokens=48)
+
+
+def _pedir_texto(mensagens: list[dict[str, str]], *, max_tokens: int) -> str | None:
+    modelo = os.getenv("BANCO_AGIL_MODELO_LOCAL")
+    if not modelo:
+        return None
+
     corpo = json.dumps({
         "model": modelo,
         "messages": mensagens,
         "stream": False,
         "cache_prompt": False,
         "temperature": 0,
-        "max_tokens": 80,
+        "max_tokens": max_tokens,
     }).encode()
 
     conexao = HTTPConnection("127.0.0.1", 8566, timeout=12)

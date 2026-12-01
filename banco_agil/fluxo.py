@@ -9,7 +9,14 @@ from typing import Literal, NotRequired, Protocol, TypedDict, cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
-from banco_agil.conversa_ia import pode_redigir, redigir_localmente, resposta_valida
+from banco_agil.conversa_ia import (
+    EventoIdentificacao,
+    acolhimento_valido,
+    pode_redigir,
+    redigir_acolhimento_identificacao,
+    redigir_localmente,
+    resposta_valida,
+)
 from banco_agil.integracoes import (
     CotacaoIndisponivel,
     Intencao as IntencaoLocal,
@@ -68,10 +75,15 @@ class Etapa(StrEnum):
     ENCERRADO = "encerrado"
 
 
+AssuntoPublico = Literal["cambio", "limite", "aumento"]
+
+
 class Sessao(TypedDict, total=False):
     etapa: Etapa
     falhas: int
     identificacao_solicitada: bool
+    identificacao_recusada: bool
+    assunto_identificacao: AssuntoPublico
     cpf_candidato: str
     cpf: str
     limite_pendente: Decimal
@@ -89,8 +101,9 @@ class Sessao(TypedDict, total=False):
 Destino = Literal[
     "fim", "triagem", "conversa_publica", "privacidade", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado",
 ]
-OrigemResposta = Literal["regras", "ia_local"]
+OrigemResposta = Literal["regras", "ia_local", "ia_local_e_regras"]
 Redator = Callable[[str, tuple[str, str] | None], str | None]
+Acolhedor = Callable[[EventoIdentificacao], str | None]
 
 
 class Intencao(Protocol):
@@ -121,6 +134,7 @@ class Ferramentas:
     classificar: Callable[[str], Intencao]
     cotar: Callable[[str], Cotacao]
     redigir: Redator
+    acolher: Acolhedor
 
 
 class EstadoTurno(TypedDict):
@@ -191,6 +205,52 @@ RECUSA_EXEMPLOS_CAMBIO = re.compile(
     r"(?:,? (?:obrigad[oa]|por favor)|"
     r"(?:[.,;] *(?:mas )?| mas )(?:(?:so|somente|apenas) )?(?P<preferencia>.+))?"
 )
+_RECUSA_IDENTIFICACAO = re.compile(
+    r"\b(?:nao (?:quero|vou|desejo|pretendo|gostaria de)|prefiro nao) "
+    r"(?:me (?:identificar|autenticar)|"
+    r"(?:te |lhe )?(?:informar|passar|enviar|dar|fornecer|compartilhar|digitar) "
+    r"(?:(?:meu|minha|meus|minhas|o|a|os|as|nenhum|nenhuma) ){0,2}"
+    r"(?:cpf|data de nascimento|dados(?: pessoais| de identificacao)?))\b"
+)
+_RECUSA_CURTA_IDENTIFICACAO = re.compile(r"(?:nao|nao quero|nao vou|prefiro nao|dispenso)(?:,? obrigad[oa])?")
+_PERGUNTA_IDENTIFICACAO_ALTERNATIVA = re.compile(
+    r"\b(?:(?:tem|existe|ha) (?:algum |alguma )?)?"
+    r"(?:outro (?:jeito|modo|metodo|documento)|outra (?:forma|maneira|opcao))\b"
+)
+_IDENTIFICACAO_SEM_DOCUMENTO = re.compile(
+    r"\bsem (?:(?:informar|passar|enviar|dar|fornecer|compartilhar|digitar) )?"
+    r"(?:(?:meu|minha|meus|minhas|o|a|os|as) ){0,2}(?:cpf|data de nascimento|dados pessoais)\b"
+)
+_RETOMAR_IDENTIFICACAO = re.compile(
+    r"(?:quero|posso|vou|prefiro|podemos) (?:me identificar|me autenticar|usar os dados (?:de teste|ficticios))"
+)
+_ACEITAR_EXPLICACAO_PUBLICA = re.compile(
+    r"(?:sim(?:,? pode)?|quero|pode|claro|por favor|como funciona|(?:sim,? |quero que voce |pode |me )?"
+    r"(?:explica|explicar|explique)(?: (?:isso|melhor|como funciona))?)(?:,? por favor)?"
+)
+_TEMA_CAMBIO = re.compile(r"\b(?:cambio|cotacao|moeda|dolar|euro|libra|iene)\b")
+_TEMA_AUMENTO = re.compile(r"\b(?:aument\w*|elevar|subir|ampliar|novo)\b")
+_TEMA_LIMITE = re.compile(r"\b(?:limite|cartao|credito)\b")
+_OPERACOES_IDENTIFICADAS = {
+    "cambio": "Para consultar uma cotação atual",
+    "limite": "Para consultar o limite da conta",
+    "aumento": "Para solicitar aumento de limite",
+}
+_OFERTAS_PUBLICAS = {
+    "cambio": "Posso explicar como funciona uma cotação. Quer que eu explique?",
+    "limite": "Posso explicar o que é limite de crédito. Quer que eu explique?",
+    "aumento": "Posso explicar como funciona o pedido de aumento. Quer que eu explique?",
+}
+_OFERTA_PUBLICA_GERAL = "Posso explicar como funciona a identificação ou tirar dúvidas gerais sobre câmbio e crédito."
+_EXPLICACAO_PUBLICA_IDENTIFICACAO = (
+    "A demonstração verifica se o CPF e a data de nascimento fictícios pertencem ao mesmo cadastro antes de acessar os serviços. "
+    "Podemos continuar com dúvidas gerais sobre câmbio ou crédito."
+)
+_EXPLICACOES_PUBLICAS = {
+    "cambio": "Uma cotação mostra quanto uma moeda vale em outra. Para estimar o valor em reais, multiplique o valor na outra moeda pela taxa em reais por unidade.",
+    "limite": "O limite de crédito é o valor máximo disponível para usar no crédito da sua conta. A parte que você já usou reduz o limite disponível.",
+    "aumento": "Um pedido de aumento informa quanto limite você gostaria de ter. O banco avalia o pedido antes de alterar o limite.",
+}
 ETAPAS_CREDITO = frozenset({Etapa.VALOR, Etapa.CONVITE, Etapa.REANALISE})
 ACOES_CLIENTE = {
     "consultar_limite": "consultar seu limite",
@@ -294,6 +354,52 @@ def orientar_privacidade(estado: EstadoTurno) -> Atualizacao:
     return avancar(estado["fase"], sessao, f"Os dados de outros clientes são privados. {proximo_passo}")
 
 
+def assunto_publico_identificacao(texto: str) -> AssuntoPublico | None:
+    tem_cambio = _TEMA_CAMBIO.search(texto) or moedas_na_mensagem(texto)
+    tem_limite = _TEMA_LIMITE.search(texto)
+    if tem_cambio and not tem_limite:
+        return "cambio"
+    if tem_limite and not tem_cambio:
+        return "aumento" if _TEMA_AUMENTO.search(texto) else "limite"
+    return None
+
+
+def contexto_de_identificacao(etapa: Etapa, sessao: Sessao) -> Sessao:
+    novo = Sessao(etapa=etapa)
+    if "falhas" in sessao:
+        novo["falhas"] = sessao["falhas"]
+    if "assunto_identificacao" in sessao:
+        novo["assunto_identificacao"] = sessao["assunto_identificacao"]
+    return novo
+
+
+def pedir_identificacao(assunto: AssuntoPublico | None) -> str:
+    operacao = _OPERACOES_IDENTIFICADAS.get(assunto, "Para usar os serviços bancários")
+    return (
+        f"{operacao}, preciso conferir se o CPF e a data de nascimento pertencem ao mesmo cadastro de teste. "
+        "Pode me informar seu CPF? Use o CPF fictício em Dados para testar."
+    )
+
+
+def orientar_sem_identificacao(sessao: Sessao, evento: EventoIdentificacao, ferramentas: Ferramentas) -> Atualizacao:
+    contexto = contexto_de_identificacao(Etapa.CPF, sessao)
+    contexto["identificacao_recusada"] = True
+    assunto = contexto.get("assunto_identificacao")
+    operacao = _OPERACOES_IDENTIFICADAS.get(assunto, "Para usar os serviços bancários")
+    oferta = _OFERTAS_PUBLICAS.get(assunto, _OFERTA_PUBLICA_GERAL)
+    acolhimento = ferramentas.acolher(evento)
+    usou_ia = acolhimento is not None and acolhimento_valido(acolhimento)
+    if not usou_ia:
+        acolhimento = "Tudo bem, respeito sua escolha."
+    politica = f"{operacao}, a demonstração confirma o cadastro com CPF e data de nascimento fictícios."
+    if evento == "alternativa":
+        politica += " Esse é o único método de identificação da demonstração."
+    resultado = avancar(Fase.TRIAGEM, contexto, f"{acolhimento} {politica} {oferta}")
+    if usou_ia:
+        resultado["origem_resposta"] = "ia_local_e_regras"
+    return resultado
+
+
 def intencao_no_contexto(mensagem: str, texto: str, sessao: Sessao, classificar: Callable[[str], Intencao]) -> Intencao:
     pendentes = sessao.get("opcoes_pendentes", ())
     indice = ESCOLHAS.get(texto)
@@ -343,18 +449,49 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         return avancar(Fase.TRIAGEM, sessao, f"Não entendi qual serviço você quer usar. {ESCOLHA_SERVICO}")
 
     etapa = sessao.get("etapa", Etapa.CPF)
+    sem_saudacao = sem_saudacao_inicial(texto)
+    recusou_identificacao = sessao.get("identificacao_recusada")
+    em_identificacao = sessao.get("identificacao_solicitada") or etapa == Etapa.NASCIMENTO
+    pergunta_alternativa = (
+        _IDENTIFICACAO_SEM_DOCUMENTO.search(sem_saudacao)
+        or (em_identificacao or recusou_identificacao) and _PERGUNTA_IDENTIFICACAO_ALTERNATIVA.search(sem_saudacao)
+    )
+    if pergunta_alternativa or _RECUSA_IDENTIFICACAO.search(sem_saudacao) or (
+        em_identificacao and _RECUSA_CURTA_IDENTIFICACAO.fullmatch(sem_saudacao)
+    ):
+        contexto: Sessao = {**sessao}
+        if "assunto_identificacao" not in contexto and (assunto := assunto_publico_identificacao(sem_saudacao)):
+            contexto["assunto_identificacao"] = assunto
+        return orientar_sem_identificacao(contexto, "alternativa" if pergunta_alternativa else "recusa", ferramentas)
+
+    if VOLTAR_OPCOES.fullmatch(sem_saudacao) and (em_identificacao or recusou_identificacao):
+        livre = Sessao(etapa=Etapa.CPF)
+        if "falhas" in sessao:
+            livre["falhas"] = sessao["falhas"]
+        return avancar(Fase.TRIAGEM, livre, "Podemos mudar de assunto. Posso tirar dúvidas gerais sobre os serviços.")
+
+    if recusou_identificacao:
+        assunto = sessao.get("assunto_identificacao")
+        if _RETOMAR_IDENTIFICACAO.fullmatch(sem_saudacao):
+            espera_cpf = contexto_de_identificacao(Etapa.CPF, sessao)
+            espera_cpf["identificacao_solicitada"] = True
+            return avancar(Fase.TRIAGEM, espera_cpf, pedir_identificacao(assunto))
+        if _ACEITAR_EXPLICACAO_PUBLICA.fullmatch(sem_saudacao):
+            explicacao = _EXPLICACOES_PUBLICAS.get(assunto, _EXPLICACAO_PUBLICA_IDENTIFICACAO)
+            return avancar(Fase.TRIAGEM, sessao, explicacao)
+
     if resposta := resposta_publica(texto):
         atualizacao = avancar(Fase.TRIAGEM, sessao, resposta)
         if etapa == Etapa.CPF and (SAUDACAO.fullmatch(texto) or texto in {"obrigado", "obrigada", "valeu"}):
             atualizacao["destino"] = "conversa_publica"
         return atualizacao
 
-    texto = sem_saudacao_inicial(texto)
+    texto = sem_saudacao
     if etapa == Etapa.NASCIMENTO and sessao.get("cpf_candidato"):
         if CORRIGIR_CPF.fullmatch(texto):
             return avancar(
                 Fase.TRIAGEM,
-                {"etapa": Etapa.CPF, "falhas": sessao.get("falhas", 0), "identificacao_solicitada": True},
+                {**contexto_de_identificacao(Etapa.CPF, sessao), "falhas": sessao.get("falhas", 0), "identificacao_solicitada": True},
                 "Claro. Informe o CPF correto para eu conferir os dados.",
             )
         try:
@@ -375,7 +512,7 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             return encerrado
         restante = "2 tentativas" if falhas == 1 else "1 tentativa"
         return avancar(
-            Fase.TRIAGEM, {"etapa": Etapa.CPF, "falhas": falhas, "identificacao_solicitada": True},
+            Fase.TRIAGEM, {**contexto_de_identificacao(Etapa.CPF, sessao), "falhas": falhas, "identificacao_solicitada": True},
             f"Não consegui confirmar os dados informados. Você tem mais {restante}. Informe seu CPF para tentar novamente.",
         )
 
@@ -384,18 +521,26 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         cpf = normalizar_cpf(dado)
     except ValueError:
         if dado != texto or re.fullmatch(r"[0-9. -]+", dado):
+            if recusou_identificacao:
+                return avancar(Fase.TRIAGEM, sessao, "Podemos continuar com informações gerais. Se quiser se identificar, diga «Quero me identificar».")
             resposta = "O CPF deve ter 11 dígitos. Pode conferir o número e enviar de novo?"
         elif PEDIDO_DE_ATENDIMENTO.search(texto):
-            resposta = (
-                "Para usar o serviço, preciso confirmar sua identidade. Pode me informar seu CPF? "
-                "Na demonstração, use o CPF fictício em Dados para testar."
-            )
+            assunto = assunto_publico_identificacao(texto)
+            if assunto:
+                sessao = {**sessao, "assunto_identificacao": assunto}
+            if recusou_identificacao:
+                oferta = _OFERTAS_PUBLICAS.get(assunto, _OFERTA_PUBLICA_GERAL)
+                return avancar(Fase.TRIAGEM, sessao, f"{oferta} Se mudar de ideia, diga «Quero me identificar».")
+            resposta = pedir_identificacao(assunto)
         else:
-            return {"destino": "conversa_publica", "resposta": ESCOLHA_SERVICO}
+            resposta_publica_padrao = (
+                _OFERTAS_PUBLICAS.get(sessao.get("assunto_identificacao"), _OFERTA_PUBLICA_GERAL)
+                if recusou_identificacao else ESCOLHA_SERVICO
+            )
+            return {"destino": "conversa_publica", "resposta": resposta_publica_padrao}
         return avancar(Fase.TRIAGEM, {**sessao, "identificacao_solicitada": True}, resposta)
-    iniciou_identificacao = Sessao(etapa=Etapa.NASCIMENTO, cpf_candidato=cpf)
-    if "falhas" in sessao:
-        iniciou_identificacao["falhas"] = sessao["falhas"]
+    iniciou_identificacao = contexto_de_identificacao(Etapa.NASCIMENTO, sessao)
+    iniciou_identificacao["cpf_candidato"] = cpf
     return avancar(Fase.TRIAGEM, iniciou_identificacao, PERGUNTA_NASCIMENTO)
 
 
@@ -596,6 +741,7 @@ def processar_turno(
     classificador: Callable[[str], Intencao] | None = None,
     cotar: Callable[[str], Cotacao] | None = None,
     redator: Redator | None = None,
+    acolhedor: Acolhedor | None = None,
 ) -> ResultadoTurno:
     """Processa uma mensagem sem compartilhar contexto com outras conversas."""
     sessao = cast(Sessao, dict(contexto or {"etapa": Etapa.CPF}))
@@ -613,6 +759,7 @@ def processar_turno(
         classificador or identificar_intencao,
         cotar or consultar_cotacao,
         redator or redigir_localmente,
+        acolhedor or redigir_acolhimento_identificacao,
     )
     resultado = _grafo.invoke({"mensagem": mensagem, "fase": fase, "contexto": sessao}, context=ferramentas)
     return {

@@ -62,6 +62,16 @@ ETAPAS_COM_RASCUNHO = frozenset({
 })
 VOLTAR = "Quero mudar de assunto"
 ENCERRAR = "Quero sair agora"
+EXPLICACAO_PUBLICA = {
+    "cambio": "Entender a cotação",
+    "limite": "Entender o limite",
+    "aumento": "Entender o aumento de limite",
+}
+ORIGENS_RESPOSTA = {
+    "ia_local": "IA local",
+    "ia_local_e_regras": "IA local + regras do atendimento",
+    "regras": "regras do atendimento",
+}
 
 
 def texto_para_historico(texto: str, etapa: str | None) -> str:
@@ -107,10 +117,14 @@ def exibir_marca() -> None:
             st.code("20/05/1990", language=None)
 
 
-def escolher_servico_publico() -> str | None:
+def escolher_servico_publico(*, sem_identificacao: bool, assunto: str | None) -> str | None:
     escolha = None
+    opcoes = ATALHOS
+    if sem_identificacao:
+        explicacao = EXPLICACAO_PUBLICA.get(assunto, "Entender a identificação")
+        opcoes = ((explicacao, "Como funciona?"), ("Ver outras opções", VOLTAR))
     with st.container(key="perguntas_banco", horizontal=True):
-        for rotulo, mensagem in ATALHOS:
+        for rotulo, mensagem in opcoes:
             if st.button(rotulo, key=f"servico-publico-{mensagem}"):
                 escolha = mensagem
     return escolha
@@ -221,7 +235,10 @@ def main() -> None:
                 rodape_do_historico.html(INDICADOR_DE_ESPERA)
             elif not encerrado and not autenticado and etapa == Etapa.CPF and not aguardando_cpf:
                 with rodape_do_historico.container():
-                    servico_publico = escolher_servico_publico()
+                    servico_publico = escolher_servico_publico(
+                        sem_identificacao=contexto.get("identificacao_recusada", False),
+                        assunto=contexto.get("assunto_identificacao"),
+                    )
         atalho = escolher_atalho(ocupado=ocupado) if assunto_livre else None
         with st.container(key="entrada_banco"):
             if encerrado:
@@ -250,7 +267,7 @@ def main() -> None:
         st.divider()
         rotulo_de_origem = st.empty()
         if len(historico) > 1 and not ocupado:
-            origem = "IA local" if turno.get("origem_resposta") == "ia_local" else "regras do atendimento"
+            origem = ORIGENS_RESPOSTA[turno.get("origem_resposta", "regras")]
             rotulo_de_origem.caption(f"Última resposta · {origem}")
         st.caption("Demonstração. O CPF e a data de nascimento aparecem mascarados no histórico.")
 

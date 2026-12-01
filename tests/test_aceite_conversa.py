@@ -48,21 +48,23 @@ def test_abertura_publica_responde_ao_turno_sem_usar_ferramentas(mensagem, fragm
     assert "Pode me informar seu CPF?" not in turno["resposta"]
 
 
-@pytest.mark.parametrize("pedido", [
-    "Oi, tudo bem? Quero consultar meu limite.",
-    "Dá para consultar a cotação do euro agora?",
-    "Pode me ajudar com meu limite?",
-    "Na demonstração, quero ver meu limite.",
-    "solicitar aumento de limite",
-    "pedir aumento de limite",
+@pytest.mark.parametrize(("pedido", "assunto"), [
+    ("Oi, tudo bem? Quero consultar meu limite.", "limite"),
+    ("Dá para consultar a cotação do euro agora?", "cambio"),
+    ("Pode me ajudar com meu limite?", "limite"),
+    ("Na demonstração, quero ver meu limite.", "limite"),
+    ("solicitar aumento de limite", "aumento"),
+    ("pedir aumento de limite", "aumento"),
 ])
-def test_pedido_de_atendimento_publico_solicita_identificacao_sem_classificar(pedido):
+def test_pedido_de_atendimento_publico_solicita_identificacao_sem_classificar(pedido, assunto):
     turno = processar_turno(
         mensagem=pedido,
         banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
     )
     assert turno["fase"] == Fase.TRIAGEM
-    assert turno["contexto"] == {"etapa": Etapa.CPF, "identificacao_solicitada": True}
+    assert turno["contexto"] == {
+        "etapa": Etapa.CPF, "identificacao_solicitada": True, "assunto_identificacao": assunto,
+    }
     assert "Pode me informar seu CPF?" in turno["resposta"]
     assert "Dados para testar" in turno["resposta"]
 

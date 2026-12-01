@@ -133,6 +133,24 @@ def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_pa
     assert any("DD/MM/AAAA" in legenda.value for legenda in ui.caption)
 
 
+def test_recusa_de_cpf_exibe_atalhos_publicos_em_vez_de_insistir_na_identificacao(tmp_path, monkeypatch):
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    monkeypatch.delenv("BANCO_AGIL_MODELO_LOCAL", raising=False)
+    ui = AppTest.from_file(APP, default_timeout=15).run()
+    ui.button(key="servico-publico-câmbio").click().run()
+    ui.chat_input[0].set_value("Nao quero passar meu cpf tem outro jeito?").run()
+
+    assert any(botao.label == "Entender a cotação" for botao in ui.button)
+    assert not any("Use o CPF fictício" in legenda.value for legenda in ui.caption)
+    assert "identificacao_solicitada" not in ui.session_state.turno["contexto"]
+    assert ui.session_state.turno["contexto"]["identificacao_recusada"]
+    ui.button(key="servico-publico-Como funciona?").click().run()
+    assert "Uma cotação mostra quanto uma moeda vale em outra" in ui.session_state.historico[-1][1]
+    ui.button(key="servico-publico-Quero mudar de assunto").click().run()
+    assert {botao.label for botao in ui.button} >= SUGESTOES_PUBLICAS
+    assert ui.session_state.turno["contexto"] == {"etapa": Etapa.CPF}
+
+
 def test_erro_inesperado_limpa_envio_e_reabilita_conversa(tmp_path, monkeypatch):
     from banco_agil import fluxo
 

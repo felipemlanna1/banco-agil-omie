@@ -5,6 +5,20 @@ import pytest
 from banco_agil import conversa_ia
 from banco_agil.fluxo import Etapa, Fase, processar_turno
 
+
+def test_acolhimento_envia_o_evento_aprovado_sem_historico(monkeypatch):
+    def pedir(mensagens, *, max_tokens):
+        assert max_tokens == 48
+        assert len(mensagens) == 2
+        assert mensagens[-1] == {
+            "role": "user", "content": "A pessoa prefere não se identificar e quer entender se existe outro jeito.",
+        }
+        return "Entendo sua escolha."
+
+    monkeypatch.setattr(conversa_ia, "_pedir_texto", pedir)
+    assert conversa_ia.redigir_acolhimento_identificacao("alternativa") == "Entendo sua escolha."
+
+
 CPF_DEMO = "01234567899"
 SAUDACAO = "Ola como estao as coisas?"
 ESCLARECIMENTO = "Uai mas nem falei sobre isso"

@@ -24,5 +24,6 @@ No câmbio, escolhi tratar a recusa como uma etapa da conversa. A primeira recus
 2. Abra o aplicativo com as regras de atendimento, sem configurar o modelo local. Pergunte “Me fale sobre os usuários e o que você tem aí”. O assistente explica a restrição para dados de terceiros e sugere o próximo passo. Selecione **Consultar limite** e siga as perguntas de identificação com os dados fictícios. Confira os marcadores do CPF e da data no histórico e os atalhos após confirmar a identidade.
 3. Repita a saudação em uma janela estreita com movimento reduzido ativado. Durante a espera, o texto deve continuar legível no histórico.
 4. Depois de se identificar, escolha **Ver cotação** e diga “nenhuma dessas” duas vezes. Confira se o chat oferece primeiro CAD, JPY e CHF e depois aceita um nome livre ou volta aos serviços sem pedir outra identificação.
+5. Em um atendimento novo, digite “câmbio” e “Não quero passar meu CPF, tem outro jeito?”. Confira a explicação sobre a identificação. Escolha **Entender a cotação** para receber uma explicação geral e **Ver outras opções** para voltar aos serviços.
 
 [Como iniciar a redação local](ia-conversacional.md)
