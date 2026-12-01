@@ -60,9 +60,9 @@ Separei os nós por responsabilidade e mantive a função `processar_turno` como
 - A triagem abre com uma saudação e conversa sobre a demonstração. Pedidos de recuperação de CPF recebem uma orientação e, para quem quer explorar o sistema, a opção **Dados para testar**. A identificação para operações acontece no servidor, que valida CPF e data de nascimento. Três pares válidos que não correspondem ao cadastro encerram o atendimento.
 - O crédito consulta o limite vigente, registra cada solicitação em CSV e decide com base na faixa do score. Quando o aumento é recusado, oferece a entrevista e aguarda consentimento.
 - A entrevista faz cinco perguntas, calcula um score de 0 a 1.000, atualiza o cadastro e oferece uma nova análise do pedido.
-- O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e encerra o atendimento.
+- O câmbio consulta uma moeda claramente escolhida via AwesomeAPI, informa a hora da cotação e conclui a consulta. A sessão permanece identificada para outro serviço.
 - O pedido de encerramento pode ser feito durante qualquer etapa. Entradas inválidas, arquivos indisponíveis e falhas de API recebem orientações para continuar ou tentar novamente.
-- A abertura oferece **Consultar limite**, **Pedir aumento** e **Ver cotação**. A escolha inicia a identificação, e os controles de serviço ficam disponíveis após autenticar. Pedidos explícitos de dados de outros clientes recebem uma orientação de privacidade e sugestões de serviços para a própria conta.
+- A abertura oferece **Me identificar**, **Entender o limite** e **Entender o câmbio**. A pessoa escolhe uma operação após a autenticação. Pedidos de dados de outros clientes recebem uma orientação de privacidade.
 - Rafael se apresenta como atendente virtual do Banco Ágil e mantém a mesma identidade durante as transições. No envio, a interface mostra a mensagem com dados reconhecidos mascarados e sinaliza **Preparando a resposta…**. Entre os turnos, é possível voltar às opções, encerrar ou confirmar um novo atendimento quando há uma operação em curso. [Comportamento da interface](docs/interface.md)
 
 ## Desafios enfrentados e soluções
@@ -101,7 +101,7 @@ uv sync --locked
 uv run --locked streamlit run app.py
 ```
 
-Abra o endereço local exibido pelo Streamlit. Use **Dados para testar** para obter as credenciais fictícias. Comece por **Consultar limite** e verifique o resultado de R$ 1.000,00 após a identificação. O atendimento funciona nesse modo sem chave de IA. Para verificar a redação generativa, inicie o modelo local e confira **Última resposta · IA local + regras do atendimento** no chat. [Como iniciar o modelo](docs/ia-conversacional.md)
+Abra o endereço local exibido pelo Streamlit. Use **Dados para testar** para obter as credenciais fictícias. Comece por **Me identificar** e depois selecione **Consultar limite** para verificar o resultado de R$ 1.000,00. O atendimento funciona nesse modo sem chave de IA. Para verificar a redação generativa, inicie o modelo local e confira **Última resposta · IA local + regras do atendimento** no chat. [Como iniciar o modelo](docs/ia-conversacional.md)
 
 Abra outro terminal na raiz do projeto para rodar a suíte.
 
@@ -114,7 +114,7 @@ Para depurar o mesmo grafo pelo terminal, use `uv run --locked python -m banco_a
 - **Crédito.** Com arquivos de trabalho novos, use `01234567899` e `20/05/1990`. Digite `consultar limite`, `aumentar limite` e `3000`. Após a recusa, responda `sim`, `6000`, `formal`, `2000`, `1` e `não`. O score esperado é 570. Responda `sim` para reanalisar e confirme o novo limite com `consultar limite`.
 - **Câmbio.** Em uma nova conversa, autentique-se e escolha **Ver cotação**. Se recusar os exemplos com “nenhuma dessas”, o chat sugere outras moedas. Se nenhuma opção servir, informe a moeda pelo nome ou código ou volte aos serviços com “mudar de assunto”. Para conferir uma cotação, indique uma moeda, como dólar. O valor exibido depende da hora da consulta.
 - **Bloqueio.** Em uma nova conversa, use o mesmo CPF com `01/01/1990` três vezes. A terceira divergência encerra aquele atendimento.
-- **Abertura.** Digite uma saudação e veja que as sugestões continuam disponíveis para orientar a conversa. Selecione **Consultar limite**. Siga o pedido de CPF e depois informe a data de nascimento fictícia. Após a confirmação, use o atalho de consulta.
+- **Abertura.** Digite uma saudação e veja as sugestões públicas. Selecione **Me identificar** e informe o CPF e a data de nascimento fictícios. Após a confirmação, escolha o serviço.
 - **Privacidade e orientação.** Em um atendimento novo, pergunte pelos dados de outros clientes. A triagem explica a restrição e indica serviços que a pessoa pode usar após se identificar.
 - **Recusa de identificação.** Digite “câmbio”, depois “Não quero passar meu CPF, tem outro jeito?”. O chat explica a identificação da demonstração e oferece **Entender a cotação**. A explicação geral dispensa identificação. Para consultar uma cotação atual, a pessoa pode retomar a identificação com dados fictícios por iniciativa própria.
 - **Conversa.** Depois de autenticar, pergunte pelo limite e pela cotação na mesma frase. Escolha por onde começar. Para sair, use o botão ou escreva “Pode encerrar meu atendimento, por favor?”.
@@ -126,7 +126,7 @@ O GitHub Actions verifica Python com Ruff, aplica análise estática de seguran�
 ### Chaves e modelos
 
 **Como integrar** — Inicie o `llama-server` em `127.0.0.1:8566` e use o mesmo `--alias` em `BANCO_AGIL_MODELO_LOCAL`. Para classificação com Gemini, configure `GEMINI_API_KEY` e `GEMINI_MODEL`. [Comandos](docs/ia-conversacional.md#executar-com-o-mesmo-modelo)<br>
-**Modelos testados no Mac M4** — Qwen3 4B (9,22 s de mediana, 6/8 turnos com IA) · Qwen3.5 2B (7,33 s, 5/8, uma resposta fora do escopo). Para a demonstração, escolha o 4B.
+**Modelos testados no Mac M4 na v0.1.15** — Qwen3 4B (9,22 s de mediana, 6/8 turnos com IA) · Qwen3.5 2B (7,33 s, 5/8, uma resposta fora do escopo). Para a demonstração, escolha o 4B.
 
 | Recurso | Configuração | Como trocar |
 | --- | --- | --- |
@@ -149,6 +149,8 @@ unset GEMINI_API_KEY GEMINI_MODEL
 Use a mesma leitura oculta para `AWESOMEAPI_KEY`, se necessário. Para habilitar o modelo local, exporte `BANCO_AGIL_MODELO_LOCAL` após iniciar o servidor do modelo. Mantenha as credenciais fora do código, dos logs e dos comandos versionados. A pasta `.dados/` contém a base de trabalho e é ignorada pelo Git. O material versionado em `dados_exemplo/` contém apenas a semente fictícia.
 
 ### Como avaliar o resultado da IA
+
+A rodada com o Qwen3 4B registra as respostas completas, a nota de humanização por cenário e as verificações defensivas. [Avaliação de humanização](docs/avaliacao-humanizacao.md)
 
 | Cenário | O que observar |
 | --- | --- |

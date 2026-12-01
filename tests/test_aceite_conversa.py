@@ -190,6 +190,11 @@ def test_classificador_opcional_pede_confirmacao_sem_escolher_moeda(monkeypatch)
     "Quero parar por aqui",
     "Não quero continuar o atendimento",
     "Quero encerrar o atendimento. Obrigado!",
+    "Encerra por aqui, por favor.",
+    "Pode fechar o chat?",
+    "Por hoje é só, obrigado.",
+    "Eu quero encerrar a conversa, por favor.",
+    "Não quero mais continuar a conversa.",
 ])
 def test_pedido_de_encerramento_em_qualquer_papel(fase, contexto, despedida):
     banco = BancoProtegido()
@@ -210,7 +215,33 @@ def test_pedido_de_encerramento_em_qualquer_papel(fase, contexto, despedida):
     assert posterior["contexto"] == fechado["contexto"]
 
 
-@pytest.mark.parametrize("mensagem", ["Não quero encerrar esta conversa", "Não quero parar por aqui"])
+@pytest.mark.parametrize("fase,contexto", ESTADOS)
+def test_saida_reconhecida_independe_da_ia(fase, contexto):
+    def redator_indisponivel(_mensagem, estado, fatos):
+        assert "encerrado" in estado.estado
+        assert "despedida breve e cordial" in estado.estado
+        assert fatos == ("O atendimento terminou a pedido da pessoa.",)
+        return None
+
+    fechado = processar_turno(
+        mensagem="Pode fechar o chat?", fase=fase, contexto=contexto,
+        banco=BancoProtegido(), classificador=sem_ferramenta, cotar=sem_ferramenta,
+        interprete=sem_ferramenta, redator_integral=redator_indisponivel,
+    )
+
+    assert fechado["fase"] == Fase.ENCERRADO
+    assert fechado["contexto"] == {"etapa": Etapa.ENCERRADO}
+    assert fechado["resposta"] == "Atendimento encerrado. Até logo!"
+
+
+@pytest.mark.parametrize("mensagem", [
+    "Não quero encerrar esta conversa",
+    "Não quero parar por aqui",
+    "Não quero fechar o chat.",
+    "Como faço para fechar o chat?",
+    "Quero fechar minha conta.",
+    "Não quero mais continuar a cotação, mas quero manter a conversa.",
+])
 def test_negacao_de_encerramento_preserva_a_etapa(mensagem):
     fase, contexto = ESTADOS[-1]
     turno = processar_turno(mensagem=mensagem, fase=fase, contexto=contexto, banco=BancoProtegido(), cotar=sem_ferramenta)
@@ -311,4 +342,4 @@ def test_pedido_explicito_ou_preferencia_substituta_dispara_so_a_moeda_escolhida
     )
     assert chamadas == [esperada]
     assert f"{esperada}/BRL" in turno["resposta"]
-    assert turno["fase"] == Fase.ENCERRADO
+    assert turno["contexto"] == {"cpf": CPF, "etapa": Etapa.ASSUNTO}

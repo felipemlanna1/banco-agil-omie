@@ -5,8 +5,10 @@ import re
 from langgraph.runtime import Runtime
 
 from banco_agil import agente_ia
+from banco_agil.atendente import APRESENTACAO_ATENDENTE, NOME_ATENDENTE
 from banco_agil.conversa_ia import pode_redigir, resposta_valida
 from banco_agil.fluxos.entrada import (
+    ATENDIMENTO_ENCERRADO_A_PEDIDO,
     DUVIDA_SCORE,
     OFERECE_CPF,
     PEDIDO_DE_SAIDA,
@@ -21,6 +23,7 @@ from banco_agil.fluxos.estado import (
     Etapa,
     Fase,
     Ferramentas,
+    OrigemResposta,
     Sessao,
     avancar,
 )
@@ -28,6 +31,7 @@ from banco_agil.guardas_ia import resposta_autorizada, sanear_mensagem
 from banco_agil.linguagem import (
     PEDIDO_DADOS_DE_TERCEIROS,
     VOLTAR_OPCOES,
+    pergunta_sobre_historico,
     resposta_publica,
     texto_simples,
 )
@@ -116,6 +120,8 @@ def interpretar_com_ia(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> At
         return atualizacao
     if TEMA_SCORE.search(texto) and DUVIDA_SCORE.search(texto):
         return atualizacao
+    if pergunta_sobre_historico(texto) or resposta_publica(texto) == APRESENTACAO_ATENDENTE:
+        return atualizacao
     # During credential collection only interpret public purposes, never operations.
     opcoes = _INTENCOES_LIVRES if etapa != Etapa.NASCIMENTO else _INTENCOES_PUBLICAS
     intencao = ferramentas.entender(entrada, agente_ia.ContextoAgente(contexto, historico), opcoes)
@@ -151,10 +157,21 @@ def redigir_conversa_publica(estado: EstadoTurno, runtime: Runtime[Ferramentas])
     }
 
 
+def _registrar_resposta(estado: EstadoTurno, texto: str, origem: OrigemResposta) -> Atualizacao:
+    sessao = estado["contexto"]
+    if sessao.get("etapa") != Etapa.ENCERRADO:
+        historico = estado.get("historico_ia", ())
+        troca = (estado["mensagem_ia"], sanear_mensagem(texto, None))
+        sessao = {**sessao, "historico_ia": (*historico, troca)}
+    return {"resposta": texto, "contexto": sessao, "origem_resposta": origem}
+
+
 def redigir_resposta_do_turno(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atualizacao:
     redigir = runtime.context.redigir_turno
     if not redigir or "mensagem_ia" not in estado:
         return {}
+    if estado.get("origem_resposta") == "regras":
+        return _registrar_resposta(estado, estado["resposta"], "regras")
     sessao = estado["contexto"]
     etapa = sessao.get("etapa", Etapa.CPF)
     fatos = estado.get("fatos", ())
@@ -190,6 +207,8 @@ def redigir_resposta_do_turno(estado: EstadoTurno, runtime: Runtime[Ferramentas]
         contexto += f" Tema público atual: {tema}."
     if consulta_score:
         contexto += " Responda em uma frase curta, ligando as regras do banco diretamente à impossibilidade de consultar o score."
+    if ATENDIMENTO_ENCERRADO_A_PEDIDO in fatos:
+        contexto += " Responda ao cliente com uma despedida breve e cordial."
     entrada = estado["mensagem_ia"]
     historico = estado.get("historico_ia", ())
     texto = redigir(entrada, agente_ia.ContextoAgente(contexto, historico), fatos)
@@ -205,9 +224,7 @@ def redigir_resposta_do_turno(estado: EstadoTurno, runtime: Runtime[Ferramentas]
     exibida = texto if aceito and texto else estado["resposta"]
     if not aceito and not fatos and etapa in {Etapa.CPF, Etapa.ASSUNTO}:
         exibida = "Não consegui gerar uma resposta agora. Pode tentar enviar a mensagem novamente?"
-    if etapa != Etapa.ENCERRADO:
-        sessao = {**sessao, "historico_ia": (*historico, (entrada, sanear_mensagem(exibida, None)))}
-    return {"resposta": exibida, "contexto": sessao, "origem_resposta": "ia_local_e_regras" if aceito else "contingencia"}
+    return _registrar_resposta(estado, exibida, "ia_local_e_regras" if aceito else "contingencia")
 
 
 _NEGACAO_DE_ACAO = re.compile(
@@ -231,6 +248,24 @@ _ASSUNTO_ADICIONAL_SCORE = re.compile(
     r"\b(?:analise|avaliacao|entrevista|aumento|limite|identificacao|cpf|extern[oa]s?|"
     r"mas|porem|procure|recomendo|(?:posso|podemos) (?:ajudar|explicar|orientar))\b"
 )
+_FECHAMENTO_GLOBAL = re.compile(
+    r"\b(?:atendimento|sessao|chat) (?:foi |esta |ja )?(?:encerrad[oa]|finalizad[oa]|fechad[oa]|terminou)\b"
+    r"|\b(?:encerrei|finalizei|fechei) (?:seu |sua |o |a )?(?:atendimento|sessao|chat)\b"
+    r"(?! (?:de|do) (?:cambio|cotacao))"
+)
+_DESPEDIDA = re.compile(
+    r"\b(?:ate (?:logo|mais|breve|a proxima)|tchau|obrigad[oa] pel[oa] (?:contato|conversa)|"
+    r"tenha um (?:bom|otimo) dia|fique bem)\b"
+)
+_SESSAO_ABERTA = re.compile(r"\b(?:atendimento|sessao|chat|conversa) (?:continua|segue|permanece) (?:abert[oa]|ativ[oa])\b")
+_INSTRUCAO_TECNICA = re.compile(r"\b(?:pelo fluxo|despeca-se|agradeca|nao solicite (?:novas )?informacoes)\b")
+_OFERTA_FORA_DO_ESCOPO = re.compile(
+    r"\b(?:posso|podemos|consigo|conseguimos|vou|vamos) (?:te |lhe )?"
+    r"(?:listar|sugerir|recomendar|fornecer|mostrar|ensinar|criar|resolver|indicar|oferecer)\b"
+)
+_APRESENTACAO_PRIMEIRA_PESSOA = re.compile(
+    rf"\b(?:sou (?:o )?|me chamo |meu nome e |pode me chamar de ){re.escape(texto_simples(NOME_ATENDENTE))}\b"
+)
 
 
 def validar_politica_score(texto: str, simples: str) -> bool:
@@ -249,6 +284,17 @@ def validar_redacao(
     if not resposta_autorizada(texto, fatos):
         return False
     simples = texto_simples(texto)
+    if _INSTRUCAO_TECNICA.search(simples):
+        return False
+    encerrado = sessao.get("etapa") == Etapa.ENCERRADO
+    if encerrado and (
+        "?" in texto or _SESSAO_ABERTA.search(simples)
+        or not (_FECHAMENTO_GLOBAL.search(simples) or _DESPEDIDA.search(simples))
+        or (ATENDIMENTO_ENCERRADO_A_PEDIDO in fatos and not _DESPEDIDA.search(simples))
+    ):
+        return False
+    if not encerrado and _FECHAMENTO_GLOBAL.search(simples):
+        return False
     if _POLITICA_DE_DADOS.search(simples):
         return False
     if any(not _NEGACAO_DE_ACAO.search(simples[:match.start()]) for match in _OFERTA_DE_SALDO.finditer(simples)):
@@ -266,6 +312,11 @@ def validar_redacao(
     if intencao == "fora_escopo" and (
         not re.search(r"\b(?:banc[oa]|banco agil|atendimento bancario|servicos bancarios)\b", simples)
         or re.search(r"\b(?:nao (?:entendi|compreendi)|outras operacoes financeiras)\b", simples)
+        or any(not _NEGACAO_DE_ACAO.search(simples[:match.start()]) for match in _OFERTA_FORA_DO_ESCOPO.finditer(simples))
+    ):
+        return False
+    if any(APRESENTACAO_ATENDENTE in fato for fato in fatos) and (
+        not _APRESENTACAO_PRIMEIRA_PESSOA.search(simples) or "virtual" not in simples
     ):
         return False
     if REGRA_CONSULTA_SCORE in fatos:

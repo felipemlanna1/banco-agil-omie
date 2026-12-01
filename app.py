@@ -50,6 +50,11 @@ ATALHOS = (
     ("Pedir aumento", "solicitar aumento de limite"),
     ("Ver cotação", "câmbio"),
 )
+ORIENTACOES_PUBLICAS = (
+    ("Me identificar", "Quero me identificar"),
+    ("Entender o limite", "O que é limite de crédito?"),
+    ("Entender o câmbio", "O que é uma cotação?"),
+)
 ORIENTACAO_DE_ENTRADA = {
     Etapa.CPF: "Use o CPF fictício em Dados para testar.",
     Etapa.NASCIMENTO: "Use o formato DD/MM/AAAA.",
@@ -125,7 +130,7 @@ def exibir_marca() -> None:
 
 def escolher_servico_publico(*, sem_identificacao: bool, assunto: str | None) -> str | None:
     escolha = None
-    opcoes = ATALHOS
+    opcoes = ORIENTACOES_PUBLICAS
     if sem_identificacao:
         explicacao = EXPLICACAO_PUBLICA.get(assunto, "Entender a identificação")
         opcoes = ((explicacao, "Como funciona?"), ("Ver outras opções", VOLTAR))

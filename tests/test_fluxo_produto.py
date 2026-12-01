@@ -95,7 +95,7 @@ def test_triagem_so_usa_classificador_para_pedido_ambiguo_apos_identificar(banco
 
 def test_terceira_tentativa_do_par_invalido_encerra_a_sessao(banco: BancoCsv):
     turnos = conversa(banco, [CPF_DEMO, "31/02/1990", "01/01/1990", CPF_DEMO, "01/01/1990", CPF_DEMO, "01/01/1990", "câmbio"])
-    assert "Essa data não parece válida" in turnos[2]["resposta"]
+    assert "Essa data de nascimento não é válida" in turnos[2]["resposta"]
     assert "2 tentativas" in turnos[3]["resposta"]
     assert "1 tentativa" in turnos[5]["resposta"]
     assert turnos[7]["fase"] == Fase.ENCERRADO
@@ -191,7 +191,7 @@ def test_dividas_exigem_resposta_explicita_antes_de_atualizar_score(
     assert pedidos.read_bytes() == pedidos_antes
 
 
-def test_cotacao_controla_falha_permite_nova_tentativa_e_encerra(banco: BancoCsv):
+def test_cotacao_controla_falha_e_conclui_so_a_consulta(banco: BancoCsv):
     moedas = []
 
     def cotar(moeda: str) -> CotacaoDeTeste:
@@ -206,7 +206,8 @@ def test_cotacao_controla_falha_permite_nova_tentativa_e_encerra(banco: BancoCsv
     assert moedas == ["USD", "EUR"]
     assert "EUR/BRL" in turnos[-1]["resposta"]
     assert "R$ 5,1234" in turnos[-1]["resposta"]
-    assert turnos[-1]["fase"] == Fase.ENCERRADO
+    assert turnos[-1]["fase"] == Fase.TRIAGEM
+    assert turnos[-1]["contexto"] == {"cpf": CPF_DEMO, "etapa": Etapa.ASSUNTO}
 
 
 def test_saida_global_pode_encerrar_mensagem_antes_de_gravacao(banco: BancoCsv, tmp_path: Path):

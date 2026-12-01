@@ -21,6 +21,7 @@ from banco_agil.fluxos.entrada import (
     orientar_fora_do_escopo,
     orientar_privacidade,
     responder_conversa_encerrada,
+    retomar_conversa,
 )
 from banco_agil.fluxos.estado import (
     LIMITE_MENSAGEM,
@@ -41,7 +42,7 @@ from banco_agil.fluxos.estado import (
 from banco_agil.fluxos.ia import interpretar_com_ia, redigir_conversa_publica, redigir_resposta_do_turno
 from banco_agil.fluxos.triagem import ACOES_CLIENTE, responder_triagem
 from banco_agil.integracoes import consultar_cotacao, identificar_intencao
-from banco_agil.linguagem import PEDIDO_DADOS_DE_TERCEIROS, VOLTAR_OPCOES, texto_simples
+from banco_agil.linguagem import PEDIDO_DADOS_DE_TERCEIROS, VOLTAR_OPCOES, pergunta_sobre_historico, texto_simples
 from banco_agil.negocio import BancoCsv
 
 
@@ -66,6 +67,8 @@ def rotear_turno(estado: EstadoTurno) -> Destino:
         return "privacidade"
     if estado.get("intencao_ia") == "explicar_score" or (TEMA_SCORE.search(texto) and DUVIDA_SCORE.search(texto)):
         return "explicar_score"
+    if pergunta_sobre_historico(texto):
+        return "retomar_conversa"
     if estado.get("intencao_ia") == "fora_escopo":
         return "fora_escopo"
     if not sessao.get("cpf") or VOLTAR_OPCOES.fullmatch(texto):
@@ -96,10 +99,12 @@ _fluxo.add_node("entrevista", responder_entrevista)
 _fluxo.add_node("cambio", responder_cambio)
 _fluxo.add_node("encerrar", encerrar_atendimento)
 _fluxo.add_node("ja_encerrado", responder_conversa_encerrada)
+_fluxo.add_node("retomar_conversa", retomar_conversa)
 _fluxo.add_edge(START, "interpretar")
 _fluxo.add_conditional_edges("interpretar", rotear_turno, {
     fase: fase for fase in (
         "triagem", "privacidade", "explicar_score", "fora_escopo", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado",
+        "retomar_conversa",
     )
 })
 _fluxo.add_conditional_edges(
@@ -108,6 +113,7 @@ _fluxo.add_conditional_edges(
 _fluxo.add_conditional_edges("credito", destino_interno, {"entrevista": "entrevista", "fim": "redigir_resposta"})
 for _no in (
     "conversa_publica", "privacidade", "explicar_score", "fora_escopo", "entrevista", "cambio", "encerrar", "ja_encerrado",
+    "retomar_conversa",
 ):
     _fluxo.add_edge(_no, "redigir_resposta")
 _fluxo.add_edge("redigir_resposta", END)

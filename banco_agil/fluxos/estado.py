@@ -61,7 +61,7 @@ class Sessao(TypedDict, total=False):
 
 Destino = Literal[
     "fim", "triagem", "conversa_publica", "privacidade", "fora_escopo", "explicar_score", "credito",
-    "entrevista", "cambio", "encerrar", "ja_encerrado",
+    "entrevista", "cambio", "encerrar", "ja_encerrado", "retomar_conversa",
 ]
 OrigemResposta = Literal["regras", "ia_local", "ia_local_e_regras", "contingencia"]
 Redator = Callable[[str, tuple[str, str] | None], str | None]
@@ -141,7 +141,7 @@ class Atualizacao(TypedDict, total=False):
 
 MAIS_OPCOES = "Você pode consultar o limite, solicitar um aumento ou pedir uma cotação. Como posso ajudar?"
 LIMITE_MENSAGEM = 2_000
-ERRO_BASE = "Não consegui acessar os dados agora. Você pode tentar novamente em instantes ou digitar 'sair'."
+ERRO_BASE = "Não consegui acessar os dados agora."
 
 
 TAREFAS_DA_ETAPA = {
@@ -160,3 +160,8 @@ TAREFAS_DA_ETAPA = {
 
 def avancar(fase: Fase, sessao: Sessao, resposta: str, *, fatos: tuple[str, ...] = ()) -> Atualizacao:
     return {"fase": fase, "contexto": sessao, "resposta": resposta, "destino": "fim", "fatos": fatos}
+
+
+def responder_por_regra(fase: Fase, sessao: Sessao, resposta: str) -> Atualizacao:
+    """Entrega a resposta obrigatória definida pelo fluxo."""
+    return {**avancar(fase, sessao, resposta), "origem_resposta": "regras"}

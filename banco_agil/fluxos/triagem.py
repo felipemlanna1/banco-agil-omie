@@ -5,6 +5,7 @@ import re
 
 from langgraph.runtime import Runtime
 
+from banco_agil.atendente import APRESENTACAO_ATENDENTE
 from banco_agil.conversa_ia import EventoIdentificacao, acolhimento_valido
 from banco_agil.fluxos.entrada import OFERECE_CPF, RECUSA_IDENTIFICACAO, encerrar_atendimento, resposta_sim_nao
 from banco_agil.fluxos.estado import (
@@ -19,6 +20,7 @@ from banco_agil.fluxos.estado import (
     Intencao,
     Sessao,
     avancar,
+    responder_por_regra,
 )
 from banco_agil.integracoes import (
     Intencao as IntencaoLocal,
@@ -88,7 +90,6 @@ _ASSUNTOS_DA_INTENCAO: dict[str, AssuntoPublico] = {
     "consultar_limite": "limite", "solicitar_aumento": "aumento", "cambio": "cambio",
     "explicar_limite": "limite", "explicar_aumento": "aumento", "explicar_cambio": "cambio",
 }
-_ACAO_DO_ASSUNTO = {"limite": "consultar_limite", "aumento": "solicitar_aumento", "cambio": "cambio"}
 _PEDIDO_POLIDO = (
     r"(?:(?:eu )?(?:quero|queria|gostaria de|preciso)|"
     r"(?:voce )?(?:pode|poderia)(?: me)?) "
@@ -353,7 +354,8 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
             return avancar(Fase.TRIAGEM, sessao, explicacao, fatos=(f"Foi aceita uma explicação pública. {explicacao}",))
 
     if resposta := resposta_publica(texto):
-        atualizacao = avancar(Fase.TRIAGEM, sessao, resposta)
+        fatos = (APRESENTACAO_ATENDENTE, "Responda em uma frase e na primeira pessoa.") if resposta == APRESENTACAO_ATENDENTE else ()
+        atualizacao = avancar(Fase.TRIAGEM, sessao, resposta, fatos=fatos)
         if etapa == Etapa.CPF and (SAUDACAO.fullmatch(texto) or texto in {"obrigado", "obrigada", "valeu"}):
             atualizacao["destino"] = "conversa_publica"
         return atualizacao
@@ -369,32 +371,22 @@ def responder_triagem(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
         try:
             nascimento = normalizar_nascimento(re.sub(r"^(?:eu nasci em|minha data de nascimento e|nasci em) ", "", texto))
         except ValueError:
-            return avancar(
+            return responder_por_regra(
                 Fase.TRIAGEM, sessao,
-                "Essa data não parece válida. Pode conferir o dia, o mês e o ano e enviar no formato DD/MM/AAAA?",
-                fatos=("A entrada não foi aceita como data de nascimento. Peça a data fictícia no formato DD/MM/AAAA.",),
+                "Essa data de nascimento não é válida. Pode conferir e reenviar no formato DD/MM/AAAA?",
             )
         cpf = sessao["cpf_candidato"]
         try:
             autenticado = ferramentas.banco.autenticar(cpf, nascimento)
         except DadosIndisponiveis:
-            return avancar(Fase.TRIAGEM, sessao, ERRO_BASE)
+            return responder_por_regra(
+                Fase.TRIAGEM, sessao, f"{ERRO_BASE} Pode reenviar sua data de nascimento em instantes?",
+            )
         if autenticado:
             identificada = Sessao(cpf=cpf, etapa=Etapa.ASSUNTO)
-            if tema := sessao.get("assunto_identificacao"):
-                acao = _ACAO_DO_ASSUNTO[tema]
-                identificada["opcoes_pendentes"] = (acao,)
-                return avancar(
-                    Fase.TRIAGEM, identificada, f"Dados confirmados. Você quer {ACOES_CLIENTE[acao]}?",
-                    fatos=(
-                        "A identidade da sessão foi confirmada.",
-                        f"Retome o assunto anterior e pergunte se a pessoa quer {ACOES_CLIENTE[acao]}. "
-                        "Nenhuma consulta foi feita.",
-                    ),
-                )
             return avancar(
                 Fase.TRIAGEM, identificada, f"Dados confirmados. {MAIS_OPCOES}",
-                fatos=("A identidade da sessão foi confirmada. Comunique o resultado e siga para o serviço ou pergunte como ajudar.",),
+                fatos=("A identidade foi confirmada. Convide a pessoa a escolher um serviço agora. Nenhuma operação foi escolhida ou executada.",),
             )
         falhas = sessao.get("falhas", 0) + 1
         if falhas >= 3:

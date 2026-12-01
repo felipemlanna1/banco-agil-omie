@@ -16,6 +16,7 @@ from banco_agil.fluxos.estado import (
     Ferramentas,
     Sessao,
     avancar,
+    responder_por_regra,
 )
 from banco_agil.linguagem import dependentes_na_entrevista, emprego_na_entrevista, texto_simples, valor_na_etapa
 from banco_agil.negocio import BancoCsv, DadosIndisponiveis, ScoreAlterado, calcular_score
@@ -64,7 +65,10 @@ def registrar_pedido(estado: EstadoTurno, banco: BancoCsv, valor: Decimal) -> At
     except ValueError:
         return avancar(Fase.CREDITO, {**livre, "etapa": Etapa.VALOR}, "O valor precisa ser maior que o limite vigente. Qual será o novo limite total?")
     except DadosIndisponiveis:
-        return avancar(Fase.CREDITO, sessao, ERRO_BASE)
+        return responder_por_regra(
+            Fase.CREDITO, sessao,
+            f"{ERRO_BASE} Não consegui confirmar o resultado do pedido. Tente repetir esta etapa em instantes.",
+        )
     if pedido.status == "aprovado":
         return avancar(
             Fase.CREDITO, livre,
@@ -113,7 +117,9 @@ def responder_credito(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atu
     try:
         limite = banco.consultar_limite(sessao["cpf"])
     except DadosIndisponiveis:
-        return avancar(Fase.CREDITO, sessao, ERRO_BASE)
+        return responder_por_regra(
+            Fase.CREDITO, sessao, f"{ERRO_BASE} Tente consultar seu limite novamente em instantes.",
+        )
     return avancar(
         Fase.CREDITO, sessao, f"Seu limite vigente é {reais(limite)}. Posso ajudar com algo mais?",
         fatos=(f"Limite vigente da própria conta, consultado com autorização: {reais(limite)}.",),
@@ -163,7 +169,9 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
             fatos=(f"A entrada não foi aceita. {TAREFAS_DA_ETAPA[etapa]}",),
         )
     except DadosIndisponiveis:
-        return avancar(Fase.ENTREVISTA, sessao, f"{ERRO_BASE} {PERGUNTAS_ENTREVISTA[etapa]}")
+        return responder_por_regra(
+            Fase.ENTREVISTA, sessao, f"{ERRO_BASE} Pode reenviar a última resposta em instantes?",
+        )
 
     sessao["etapa"] = proxima
     return avancar(Fase.ENTREVISTA, sessao, PERGUNTAS_ENTREVISTA[proxima])

@@ -2,22 +2,28 @@
 
 import re
 
-from banco_agil.fluxos.estado import Atualizacao, EstadoTurno, Etapa, Fase, Sessao, avancar
+from banco_agil.fluxos.estado import Atualizacao, EstadoTurno, Etapa, Fase, Sessao, avancar, responder_por_regra
 from banco_agil.linguagem import ESCOLHA_SERVICO, texto_simples
 
 
+_CONVERSA_A_ENCERRAR = (
+    r"(?:(?:o|a|do|da|meu|minha|este|esta|esse|essa|nosso|nossa) )?"
+    r"(?:atendimento|conversa|sessao|chat)"
+)
 PEDIDO_DE_SAIDA = re.compile(
     r"(?:(?:por favor|obrigad[oa]),? )?"
     r"(?:"
-    r"(?:(?:quero|gostaria de|preciso|pode|podemos|vamos) )?"
+    r"(?:(?:(?:eu )?(?:quero|gostaria de|preciso|desejo|prefiro|vou)|(?:voce )?pode|podemos|vamos) )?"
     r"(?:"
-    r"(?:sair|encerrar|encerre|terminar|termine|finalizar|finalize|fechar|feche|tchau|ate logo)"
-    r"(?: (?:o |a |do |da |meu |minha |este |esta |esse |essa )?(?:atendimento|conversa|sessao))?"
+    r"(?:sair|encerrar|encerra|encerre|terminar|termina|termine|finalizar|finaliza|finalize|fechar|fecha|feche|tchau|ate logo)"
+    rf"(?: {_CONVERSA_A_ENCERRAR})?"
     r"(?: (?:agora|por aqui))?"
-    r"|parar (?:por aqui|(?:o |a |meu |minha |este |esta )?(?:atendimento|conversa|sessao))"
+    r"(?: (?:para|pra) mim)?"
+    rf"|parar (?:por aqui|{_CONVERSA_A_ENCERRAR})"
     r")"
-    r"|(?:eu )?nao (?:quero|desejo|pretendo) (?:continuar|seguir) (?:com )?"
-    r"(?:o |a |meu |minha |este |esta |esse |essa )?(?:atendimento|conversa|sessao)"
+    r"|(?:eu )?nao (?:quero|desejo|pretendo)(?: mais)? (?:continuar|seguir) (?:com )?"
+    rf"{_CONVERSA_A_ENCERRAR}"
+    r"|por (?:hoje|agora) (?:e|era) so"
     r")"
     r"(?:[.!?,;]? (?:por favor|obrigad[oa]))?"
 )
@@ -56,10 +62,13 @@ def resposta_sim_nao(mensagem: str, etapa: Etapa) -> bool | None:
     return None
 
 
+ATENDIMENTO_ENCERRADO_A_PEDIDO = "O atendimento terminou a pedido da pessoa."
+
+
 def encerrar_atendimento(_estado: EstadoTurno) -> Atualizacao:
     return avancar(
         Fase.ENCERRADO, {"etapa": Etapa.ENCERRADO}, "Atendimento encerrado. Até logo!",
-        fatos=("Atendimento encerrado pelo fluxo. Despeça-se e não solicite novas informações.",),
+        fatos=(ATENDIMENTO_ENCERRADO_A_PEDIDO,),
     )
 
 
@@ -67,6 +76,20 @@ def responder_conversa_encerrada(_estado: EstadoTurno) -> Atualizacao:
     return avancar(
         Fase.ENCERRADO, {"etapa": Etapa.ENCERRADO}, "Este atendimento já terminou. Inicie uma nova conversa.",
         fatos=("A sessão já foi encerrada. Para continuar, é necessário iniciar outro atendimento.",),
+    )
+
+
+def retomar_conversa(estado: EstadoTurno) -> Atualizacao:
+    sessao = estado["contexto"]
+    if not sessao.get("historico_ia"):
+        return responder_por_regra(
+            estado["fase"], sessao,
+            "Ainda não tenho esse detalhe nesta conversa. Pode me lembrar?",
+        )
+    return avancar(
+        estado["fase"], sessao,
+        "Não consegui recuperar esse detalhe da conversa. Pode me lembrar?",
+        fatos=("A pergunta se refere à própria conversa. A fonte autorizada é o histórico sanitizado desta sessão.",),
     )
 
 

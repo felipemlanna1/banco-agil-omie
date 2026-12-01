@@ -59,8 +59,12 @@ _PERGUNTA_DE_ACESSO = re.compile(
 )
 _PERGUNTA_IDENTIDADE_ATENDENTE = re.compile(
     r"(?:e )?(?:quem (?:e voce|voce e)|(?:qual e |qual )?(?:o )?seu nome|como (?:voce )?se chama|"
-    r"como (?:devo|posso) (?:te chamar|chamar voce)(?: aqui(?: no chat)?)?)"
+    r"como (?:devo|posso) (?:te chamar|chamar voce)(?: aqui(?: no chat)?)?|"
+    r"com quem (?:(?:eu )?estou falando|falo)(?: aqui)?(?: no chat)?)"
 )
+_PEDIDO_DE_LEMBRANCA = re.compile(r"\b(?:lembra|recorda)\b|^(?:(?:e|entao) )?(?:qual|quais|que|o que|quando|onde)\b")
+_MENCIONADO_NA_CONVERSA = re.compile(r"\b(?:mencionei|comentei|disse|falei|contei|perguntei)\b")
+_DADO_PRIVADO = re.compile(r"\b(?:cpf|cnpj|rg|senha|credencial|nascimento|documento|telefone|celular)\b")
 _PERGUNTA_DE_AJUDA = re.compile(
     r"(?:como (?:isso funciona|funciona(?: (?:o banco agil|o atendimento))?|comeco|comecar)|"
     r"por onde comeco|pode me ajudar|preciso de ajuda)"
@@ -90,6 +94,13 @@ _CONTAGEM_POR_EXTENSO = {"nenhum": "0", "zero": "0", "um": "1", "dois": "2", "tr
 
 def sem_saudacao_inicial(texto: str) -> str:
     return _SAUDACAO_INICIAL.sub("", texto)
+
+
+def pergunta_sobre_historico(texto: str) -> bool:
+    return bool(
+        _PEDIDO_DE_LEMBRANCA.search(texto) and _MENCIONADO_NA_CONVERSA.search(texto)
+        and not _DADO_PRIVADO.search(texto)
+    )
 
 
 def resposta_publica(texto: str) -> str | None:

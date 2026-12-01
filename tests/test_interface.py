@@ -9,7 +9,7 @@ from banco_agil.fluxo import Etapa, Fase
 
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
-SUGESTOES_PUBLICAS = {"Consultar limite", "Pedir aumento", "Ver cotação"}
+SUGESTOES_PUBLICAS = {"Me identificar", "Entender o limite", "Entender o câmbio"}
 
 
 def test_historico_mascara_identificadores_ao_lado_de_texto_livre():
@@ -115,12 +115,12 @@ def test_atalhos_tem_escopo_da_sessao_e_nao_gravam_pedido_sozinhos(tmp_path, mon
 
 
 @pytest.mark.parametrize("pedido", ["consultar limite", "solicitar aumento de limite", "câmbio"])
-def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_path, monkeypatch, pedido):
+def test_pedido_digitado_antes_da_identificacao_orienta_sem_executar(tmp_path, monkeypatch, pedido):
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
     ui = AppTest.from_file(APP, default_timeout=15).run()
     ui.chat_input[0].set_value("Oi, tudo bem?").run()
     assert {botao.label for botao in ui.button} >= SUGESTOES_PUBLICAS
-    ui.button(key=f"servico-publico-{pedido}").click().run()
+    ui.chat_input[0].set_value(pedido).run()
 
     assert ui.session_state.historico[-2] == ("user", pedido)
     resposta = ui.session_state.historico[-1][1].casefold()
@@ -137,11 +137,19 @@ def test_sugestao_publica_envia_turno_sem_antecipar_servicos_autenticados(tmp_pa
     assert any("DD/MM/AAAA" in legenda.value for legenda in ui.caption)
 
 
+def test_atalho_publico_de_identificacao_abre_coleta(tmp_path, monkeypatch):
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    ui = AppTest.from_file(APP, default_timeout=15).run()
+    ui.button(key="servico-publico-Quero me identificar").click().run()
+    assert ui.session_state.turno["contexto"]["identificacao_solicitada"]
+    assert "cpf" not in ui.session_state.turno["contexto"]
+
+
 def test_recusa_de_cpf_exibe_atalhos_publicos_em_vez_de_insistir_na_identificacao(tmp_path, monkeypatch):
     monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
     monkeypatch.delenv("BANCO_AGIL_MODELO_LOCAL", raising=False)
     ui = AppTest.from_file(APP, default_timeout=15).run()
-    ui.button(key="servico-publico-câmbio").click().run()
+    ui.chat_input[0].set_value("câmbio").run()
     ui.chat_input[0].set_value("Nao quero passar meu cpf tem outro jeito?").run()
 
     assert any(botao.label == "Entender a cotação" for botao in ui.button)

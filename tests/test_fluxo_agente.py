@@ -227,7 +227,7 @@ def test_identificacao_confirmada_nao_libera_oferta_de_saldo():
 
     assert resultado["origem_resposta"] == "contingencia"
     assert "saldo" not in resultado["resposta"]
-    assert resultado["contexto"]["opcoes_pendentes"] == ("consultar_limite",)
+    assert "opcoes_pendentes" not in resultado["contexto"]
 
 
 @pytest.mark.parametrize("saida", [

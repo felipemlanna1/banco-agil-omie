@@ -65,7 +65,7 @@ def test_intencao_dupla_aguarda_escolha_e_lembra_da_moeda(cliente, tmp_path):
     assert resultados[3]["contexto"] == resultados[2]["contexto"]
     assert "R$ 1.000,00" in resultados[4]["resposta"]
     assert "EUR/BRL" in resultados[6]["resposta"]
-    assert resultados[6]["fase"] == Fase.ENCERRADO
+    assert resultados[6]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.ASSUNTO}
     assert chamadas == ["EUR"]
     assert len((tmp_path / "solicitacoes_aumento_limite.csv").read_text().splitlines()) == 1
 
@@ -174,7 +174,7 @@ def test_recusa_em_cambio_aguarda_escolha_genuina(cliente, recusa):
     assert "Qual moeda você prefere consultar?" in resultados[3]["resposta"]
     assert "EUR, USD" in resultados[4]["resposta"]
     assert "USD/BRL" in resultados[5]["resposta"]
-    assert resultados[5]["fase"] == Fase.ENCERRADO
+    assert resultados[5]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.ASSUNTO}
     assert chamadas == ["USD"]
 
 

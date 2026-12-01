@@ -5,8 +5,8 @@ import re
 
 from langgraph.runtime import Runtime
 
-from banco_agil.fluxos.entrada import encerrar_atendimento, orientar_privacidade
-from banco_agil.fluxos.estado import Atualizacao, EstadoTurno, Etapa, Fase, Ferramentas, Sessao, avancar
+from banco_agil.fluxos.entrada import orientar_privacidade
+from banco_agil.fluxos.estado import Atualizacao, EstadoTurno, Etapa, Fase, Ferramentas, Sessao, avancar, responder_por_regra
 from banco_agil.integracoes import CotacaoIndisponivel, extrair_preferencia_de_moeda, moedas_na_mensagem, texto_apos_recusa
 from banco_agil.linguagem import texto_simples
 
@@ -82,17 +82,17 @@ def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atua
     try:
         cotacao = runtime.context.cotar(moeda)
     except (CotacaoIndisponivel, ValueError):
-        return avancar(
-            Fase.CAMBIO, espera_moeda, "A cotação dessa moeda está indisponível no momento. Qual moeda quer consultar enquanto isso?",
-            fatos=("O provedor não disponibilizou a cotação. Informe a indisponibilidade e ofereça tentar outra moeda.",),
+        return responder_por_regra(
+            Fase.CAMBIO, espera_moeda,
+            "A cotação dessa moeda está indisponível agora. Você pode tentar novamente ou escolher outra moeda.",
         )
-    encerrado = encerrar_atendimento(estado)
-    encerrado["resposta"] = (
+    resposta = (
         f"Cotação de {cotacao.par}: {brl_cotacao(cotacao.valor)} por unidade. "
-        f"Fonte: {cotacao.fonte} · atualização: {cotacao.instante}. Obrigado pela consulta. Até logo!"
+        f"Fonte: {cotacao.fonte} · atualização: {cotacao.instante}. Obrigado pela consulta. Estou por aqui se precisar."
     )
-    encerrado["fatos"] = (
+    fatos = (
         f"Cotação de {cotacao.par}: {brl_cotacao(cotacao.valor)} por unidade. Fonte: {cotacao.fonte}. Atualização: {cotacao.instante}.",
-        "Atendimento encerrado após a cotação.",
+        "Só a consulta de câmbio foi concluída. A sessão continua autenticada e aceita outro pedido. Agradeça sem encerrar toda a conversa.",
     )
-    return encerrado
+    livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
+    return avancar(Fase.TRIAGEM, livre, resposta, fatos=fatos)
