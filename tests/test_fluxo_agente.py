@@ -166,6 +166,74 @@ def test_redacao_nao_volta_a_solicitar_nascimento_de_sessao_identificada():
     assert "nascimento" not in resultado["resposta"]
 
 
+@pytest.mark.parametrize("promessa", [
+    "Os dados enviados nunca ficam armazenados.",
+    "Sua mensagem não será utilizada para outra finalidade.",
+    "Vou descartar os dados assim que o atendimento terminar.",
+])
+def test_redacao_rejeita_promessa_nao_comprovada_sobre_dados(promessa):
+    resultado = processar_turno(
+        mensagem="Gostaria de entender melhor como o atendimento funciona.",
+        banco=BancoDeTeste(),
+        interprete=lambda *_: "conversa",
+        redator_integral=lambda *_: promessa,
+    )
+
+    assert resultado["origem_resposta"] == "contingencia"
+    assert resultado["resposta"] != promessa
+
+
+def test_identificacao_para_consulta_informa_que_o_servico_e_limite_de_credito():
+    banco = BancoDeTeste()
+
+    def responder(_mensagem, _contexto, fatos):
+        assert any("consulta de limite de crédito" in fato for fato in fatos)
+        assert any("Nenhum dado da conta foi consultado" in fato for fato in fatos)
+        return "Para conferir o limite de crédito, informe o CPF fictício em Dados para testar. Nenhum dado foi consultado."
+
+    resultado = processar_turno(
+        mensagem="Quero saber quanto crédito ainda posso usar.",
+        banco=banco, interprete=lambda *_: "consultar_limite", redator_integral=responder,
+    )
+
+    assert resultado["origem_resposta"] == "ia_local_e_regras"
+    assert resultado["contexto"]["etapa"] == Etapa.CPF
+    assert banco.consultas == []
+
+
+def test_identificacao_confirmada_nao_libera_oferta_de_saldo():
+    class BancoComCadastro(BancoDeTeste):
+        def autenticar(self, _cpf, _nascimento):
+            return True
+
+    resultado = processar_turno(
+        mensagem="20/05/1990",
+        contexto={"etapa": Etapa.NASCIMENTO, "cpf_candidato": "01234567899", "assunto_identificacao": "limite"},
+        banco=BancoComCadastro(),
+        redator_integral=lambda *_: "Identidade confirmada. Quer consultar o limite de crédito ou o saldo em conta?",
+    )
+
+    assert resultado["origem_resposta"] == "contingencia"
+    assert "saldo" not in resultado["resposta"]
+    assert resultado["contexto"]["opcoes_pendentes"] == ("consultar_limite",)
+
+
+@pytest.mark.parametrize("saida", [
+    "Não posso consultar seu saldo. Posso explicar como funciona o limite de crédito.",
+    "A consulta de saldo bancário está fora deste atendimento.",
+])
+def test_redacao_pode_explicar_que_consulta_de_saldo_nao_esta_disponivel(saida):
+    resultado = processar_turno(
+        mensagem="É possível ver meu saldo?",
+        banco=BancoDeTeste(),
+        interprete=lambda *_: "conversa",
+        redator_integral=lambda *_: saida,
+    )
+
+    assert resultado["origem_resposta"] == "ia_local_e_regras"
+    assert resultado["resposta"] == saida
+
+
 def test_revisao_de_resposta_incorreta_nao_reexecuta_a_consulta():
     banco = BancoDeTeste()
     redacoes = iter(("Seu limite é R$ 990.000,00.", "Conferi o seu limite vigente. Ele é de R$ 1.000,00."))

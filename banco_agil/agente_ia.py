@@ -1,12 +1,15 @@
 """Interpretação e redação de turnos com o modelo local do Banco Ágil."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import json
 import os
 import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
-from banco_agil.conversa_ia import _pedir_texto
+from banco_agil.modelo_local import ia_configurada
+from banco_agil.modelo_local import pedir_texto as _pedir_texto
+
+__all__ = ["ContextoAgente", "entender", "ia_configurada", "redigir"]
 
 
 _INSTRUCAO_INTENCAO = """
@@ -80,8 +83,12 @@ class ContextoAgente:
     revisao: bool = False
 
 
-def ia_configurada() -> bool:
-    return bool(os.getenv("BANCO_AGIL_MODELO_LOCAL"))
+def _temperatura_redacao() -> float:
+    try:
+        temperatura = float(os.getenv("BANCO_AGIL_TEMPERATURA_REDACAO", "0"))
+    except ValueError:
+        return 0.0
+    return temperatura if 0.0 <= temperatura <= 1.0 else 0.0
 
 
 def _resumir_fala_antiga(fala: str) -> str:
@@ -168,6 +175,7 @@ def redigir(mensagem: str, contexto: str | ContextoAgente, fatos: Sequence[str])
         max_tokens=192,
         formato_resposta=formato,
         timeout=12,
+        temperatura=_temperatura_redacao(),
     )
     if resposta and formato:
         try:

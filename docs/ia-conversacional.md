@@ -43,6 +43,12 @@ Envie uma solicitação claramente alheia aos serviços para conferir se o agent
 
 Os prompts de interpretação e redação ficam em `banco_agil/agente_ia.py`. Os controles sobre o conteúdo enviado e recebido ficam em `banco_agil/guardas_ia.py`. Para testar outro arquivo GGUF, mantenha o alias do servidor igual à variável da aplicação e confira a conversa e os fluxos bancários. Nos testes de grafo, os argumentos `interprete` e `redator_integral` de `processar_turno` permitem controlar a saída do modelo sem carregar os pesos.
 
+### Variar a redação
+
+A variável `BANCO_AGIL_TEMPERATURA_REDACAO` controla apenas a redação do agente. O padrão validado é `0` e o intervalo aceito vai de `0` a `1`. Para experimentar mais variedade, inicie o Streamlit com `BANCO_AGIL_TEMPERATURA_REDACAO=0.2` e compare os mesmos pedidos em sessões novas. Observe se o agente usa detalhes já mencionados, evita repetir o menu e mantém os fatos. A interpretação estruturada continua com temperatura zero. A confirmação, as ferramentas e a verificação de saída continuam no fluxo.
+
+Considerei sortear respostas fixas e aumentar a temperatura de todas as chamadas. A primeira opção variaria as palavras sem entender a conversa. A segunda também mudaria a classificação de intenções. Escolhi permitir variação apenas na redação e conservar o padrão validado para a demonstração.
+
 ## Comparação de modelos
 
 Em 1º de dezembro de 2026, antes da interpretação e redação integral do turno, medi o fluxo anterior de redação pública no LangGraph em um Mac com Apple M4 e 24 GB de RAM. Usei o mesmo prompt, o `llama.cpp` b12870 com Metal, uma requisição por vez e o cache de prompt desativado. Fiz uma solicitação de aquecimento antes da medição e rodei três vezes os mesmos cinco cenários. A comparação de tempo usa os 12 turnos em que os dois modelos produziram uma resposta de IA aceita.

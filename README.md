@@ -37,9 +37,14 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 | Arquivo | Responsabilidade |
 | --- | --- |
 | [app.py](app.py) | Renderiza a conversa e reinicia a sessão no Streamlit. |
-| [banco_agil/fluxo.py](banco_agil/fluxo.py) | Define o estado, o roteamento e as ações de cada papel. |
+| [banco_agil/fluxo.py](banco_agil/fluxo.py) | Monta o grafo, define as transições e expõe o ponto de entrada usado pelo chat e pela CLI. |
+| [banco_agil/fluxos/estado.py](banco_agil/fluxos/estado.py) | Define os tipos que os nós compartilham, incluindo sessão, etapa, fatos e resultados. |
+| [banco_agil/fluxos/entrada.py](banco_agil/fluxos/entrada.py) · [triagem.py](banco_agil/fluxos/triagem.py) | Tratam privacidade, escopo, encerramento, identificação e confirmação de ações. |
+| [banco_agil/fluxos/credito.py](banco_agil/fluxos/credito.py) · [cambio.py](banco_agil/fluxos/cambio.py) | Executam os percursos de crédito, entrevista e câmbio e produzem os fatos autorizados. |
+| [banco_agil/fluxos/ia.py](banco_agil/fluxos/ia.py) | Prepara memória e contexto, chama o agente e verifica a redação para o turno. |
 | [banco_agil/agente_ia.py](banco_agil/agente_ia.py) | Propõe intenções em um conjunto permitido e redige a resposta integral com o modelo local. |
-| [banco_agil/conversa_ia.py](banco_agil/conversa_ia.py) | Envia as chamadas ao servidor local com limites de transporte. |
+| [banco_agil/modelo_local.py](banco_agil/modelo_local.py) | Envia as chamadas ao servidor de modelo local e controla conexão, tamanho e espera. |
+| [banco_agil/conversa_ia.py](banco_agil/conversa_ia.py) | Mantém os perfis anteriores de acolhimento e abertura usados nos testes de compatibilidade. |
 | [banco_agil/guardas_ia.py](banco_agil/guardas_ia.py) | Minimiza o texto enviado e confere a resposta apresentada com os fatos do turno. |
 | [banco_agil/negocio.py](banco_agil/negocio.py) | Consulta clientes e faixas de score, registra pedidos e atualiza o score. |
 | [banco_agil/integracoes.py](banco_agil/integracoes.py) | Consulta a AwesomeAPI e oferece interpretação opcional de intenção pelo Gemini. |
@@ -47,6 +52,8 @@ O estado do LangGraph guarda o papel atual, a etapa do atendimento e os dados ne
 | [banco_agil/linguagem.py](banco_agil/linguagem.py) | Normaliza as frases e valida entradas interpretadas na etapa atual. |
 | [banco_agil/dados.py](banco_agil/dados.py) | Cria as cópias dos arquivos fictícios, preservando os dados de trabalho. |
 | [tests/](tests/) | Verifica as regras de negócio, o grafo, os CSVs e as integrações. |
+
+Separei os nós por responsabilidade e mantive a função `processar_turno` como entrada comum. Manter um arquivo único deixava simples seguir o fluxo no início e passou a misturar mudanças de linguagem, autorização e crédito. Representar cada nó como uma classe seria outra opção, com mais tipos para operações sem estado próprio. As funções em módulos compartilham o contrato de sessão. Para mudar uma autorização, começo pela entrada ou pela triagem. Para mudar as palavras e o tom, começo em `agente_ia.py` e verifico a avaliação conversacional.
 
 ## Funcionalidades implementadas
 

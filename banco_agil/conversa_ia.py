@@ -1,13 +1,10 @@
 """Redação da conversa pública por um modelo em execução local."""
 
-from http.client import HTTPConnection, HTTPException
-import json
-import os
 import re
 from typing import Literal
 
 from banco_agil.linguagem import texto_simples
-
+from banco_agil.modelo_local import pedir_texto as _pedir_texto
 
 LIMITE_TEXTO = 320
 EventoIdentificacao = Literal["recusa", "alternativa"]
@@ -108,44 +105,3 @@ def redigir_acolhimento_identificacao(evento: EventoIdentificacao) -> str | None
         {"role": "system", "content": _INSTRUCAO_ACOLHIMENTO},
         {"role": "user", "content": _EVENTO_IDENTIFICACAO[evento]},
     ], max_tokens=48)
-
-
-def _pedir_texto(
-    mensagens: list[dict[str, str]],
-    *,
-    max_tokens: int,
-    formato_resposta: dict[str, object] | None = None,
-    timeout: float = 12,
-) -> str | None:
-    modelo = os.getenv("BANCO_AGIL_MODELO_LOCAL")
-    if not modelo:
-        return None
-
-    pedido: dict[str, object] = {
-        "model": modelo,
-        "messages": mensagens,
-        "stream": False,
-        "cache_prompt": False,
-        "temperature": 0,
-        "max_tokens": max_tokens,
-    }
-    if formato_resposta is not None:
-        pedido["response_format"] = formato_resposta
-    corpo = json.dumps(pedido).encode()
-
-    conexao = HTTPConnection("127.0.0.1", 8566, timeout=timeout)
-    try:
-        conexao.request("POST", "/v1/chat/completions", body=corpo, headers={"Content-Type": "application/json"})
-        with conexao.getresponse() as resposta:
-            if resposta.status != 200:
-                return None
-            dados = json.loads(resposta.read(16_384))
-        escolha = dados["choices"][0]
-        texto = escolha["message"]["content"]
-        if escolha["finish_reason"] == "stop" and isinstance(texto, str):
-            return texto.strip()
-    except (OSError, HTTPException, ValueError, TypeError, KeyError, IndexError, RecursionError):
-        return None
-    finally:
-        conexao.close()
-    return None

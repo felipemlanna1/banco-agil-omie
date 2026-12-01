@@ -8,9 +8,12 @@ from banco_agil import agente_ia
 def test_entender_limita_o_modelo_as_intencoes_autorizadas(monkeypatch):
     opcoes = {"explicar": "Explicação pública de um serviço.", "esclarecer": "Pedido ambíguo."}
 
-    def pedir(mensagens, *, max_tokens, formato_resposta, timeout):
+    monkeypatch.setenv("BANCO_AGIL_TEMPERATURA_REDACAO", "0.3")
+
+    def pedir(mensagens, *, max_tokens, formato_resposta, timeout, temperatura=0.0):
         assert max_tokens == 48
         assert timeout == 7
+        assert temperatura == 0
         assert formato_resposta["schema"]["properties"]["intencao"]["enum"] == ["explicar", "esclarecer"]
         assert "Explicação pública" in mensagens[0]["content"]
         assert json.loads(mensagens[1]["content"]) == {
@@ -133,3 +136,23 @@ def test_redigir_rejeita_resposta_inadequada(monkeypatch, resposta):
     monkeypatch.setattr(agente_ia, "_pedir_texto", lambda *_args, **_kwargs: resposta)
 
     assert agente_ia.redigir("Dúvida", "", ()) is None
+
+
+
+@pytest.mark.parametrize(("configuracao", "esperada"), [
+    (None, 0.0), ("0.2", 0.2), ("0", 0.0), ("1", 1.0),
+    ("-0.1", 0.0), ("1.1", 0.0), ("invalido", 0.0),
+    ("nan", 0.0), ("inf", 0.0), ("-inf", 0.0),
+])
+def test_temperatura_de_redacao_usa_somente_valores_dentro_do_intervalo(monkeypatch, configuracao, esperada):
+    if configuracao is None:
+        monkeypatch.delenv("BANCO_AGIL_TEMPERATURA_REDACAO", raising=False)
+    else:
+        monkeypatch.setenv("BANCO_AGIL_TEMPERATURA_REDACAO", configuracao)
+
+    def pedir(_mensagens, *, temperatura, **_):
+        assert temperatura == esperada
+        return "Posso explicar como funciona o limite de crédito."
+
+    monkeypatch.setattr(agente_ia, "_pedir_texto", pedir)
+    assert agente_ia.redigir("O que é limite?", "Conversa pública.", ()) is not None

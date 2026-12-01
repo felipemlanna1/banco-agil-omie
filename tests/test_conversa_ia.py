@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from banco_agil import conversa_ia
+from banco_agil import conversa_ia, modelo_local
 from banco_agil.fluxo import Etapa, Fase, processar_turno
 
 
@@ -162,6 +162,7 @@ def test_adaptador_local_envia_a_ultima_troca_e_descarta_resposta_truncada(monke
             assert headers == {"Content-Type": "application/json"}
             dados = json.loads(body)
             assert dados["model"] == "modelo-teste"
+            assert dados["temperature"] == 0
             assert dados["messages"][0]["role"] == "system"
             assert "corrigindo um mal-entendido" in dados["messages"][0]["content"]
             assert dados["messages"][1:] == [
@@ -177,7 +178,7 @@ def test_adaptador_local_envia_a_ultima_troca_e_descarta_resposta_truncada(monke
             type(self).fechada = True
 
     monkeypatch.setenv("BANCO_AGIL_MODELO_LOCAL", "modelo-teste")
-    monkeypatch.setattr(conversa_ia, "HTTPConnection", Conexao)
+    monkeypatch.setattr(modelo_local, "HTTPConnection", Conexao)
 
     assert conversa_ia.redigir_localmente(ESCLARECIMENTO, (SAUDACAO, RESPOSTA_SAUDACAO)) == esperado
     assert Conexao.fechada
@@ -197,7 +198,7 @@ def test_grafo_usa_resposta_de_regras_quando_inferencia_local_esta_indisponivel(
             type(self).fechada = True
 
     monkeypatch.setenv("BANCO_AGIL_MODELO_LOCAL", "modelo-teste")
-    monkeypatch.setattr(conversa_ia, "HTTPConnection", ConexaoIndisponivel)
+    monkeypatch.setattr(modelo_local, "HTTPConnection", ConexaoIndisponivel)
 
     turno = processar_turno(mensagem=SAUDACAO, banco=BancoProtegido())
 
