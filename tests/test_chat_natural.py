@@ -104,6 +104,58 @@ def test_duas_moedas_exigem_escolha_antes_da_chamada(cliente):
     assert chamadas == ["EUR"]
 
 
+@pytest.mark.parametrize("recusa", ["nenhuma dessas", "Nenhuma das opções, obrigado.", "Quero outra moeda."])
+def test_recusar_os_exemplos_abre_novas_opcoes_sem_acionar_cotacao(cliente, recusa):
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return integracoes.Cotacao(f"{moeda}/BRL", Decimal("5.00"), "data de teste")
+
+    resultados = conversar(cliente, [
+        *CREDENCIAIS, "Ver cotação", recusa, "Nenhuma dessas", "Não sei", "Peso argentino",
+    ], cotar=cotar)
+
+    inicial, outras, livre, duvida, cotacao = resultados[2:]
+    assert integracoes.moedas_na_mensagem(inicial["resposta"]) == {"USD", "EUR", "GBP"}
+    assert integracoes.moedas_na_mensagem(outras["resposta"]) == {"CAD", "JPY", "CHF"}
+    assert "Voltar às opções" in outras["resposta"]
+    assert "Digite o nome ou código" in livre["resposta"]
+    assert not integracoes.moedas_na_mensagem(livre["resposta"])
+    assert duvida["resposta"] == livre["resposta"]
+    assert all(turno["contexto"]["etapa"] == Etapa.MOEDA for turno in resultados[2:-1])
+    assert "ARS/BRL" in cotacao["resposta"]
+    assert chamadas == ["ARS"]
+
+
+def test_recusa_dos_exemplos_aceita_uma_substituta_explicita_e_aguarda_em_caso_de_duvida(cliente):
+    chamadas = []
+
+    def cotar(moeda):
+        chamadas.append(moeda)
+        return integracoes.Cotacao(f"{moeda}/BRL", Decimal("5.00"), "data de teste")
+
+    resultados = conversar(cliente, [
+        *CREDENCIAIS, "Ver cotação", "Nenhuma dessas, iene ou franco suíço?", "Nenhuma dessas. Prefiro iene.",
+    ], cotar=cotar)
+
+    assert resultados[-2]["contexto"]["etapa"] == Etapa.MOEDA
+    assert "JPY/BRL" in resultados[-1]["resposta"]
+    assert chamadas == ["JPY"]
+
+
+def test_cancelar_depois_de_recusar_exemplos_preserva_os_servicos_autenticados(cliente):
+    def sem_cotacao(_moeda):
+        pytest.fail("Recusar os exemplos e cancelar não devem chamar o provedor.")
+
+    resultados = conversar(cliente, [
+        *CREDENCIAIS, "Ver cotação", "Nenhuma dessas", "Quero cancelar a cotação, por favor.", "Consultar limite",
+    ], cotar=sem_cotacao)
+
+    assert resultados[-2]["contexto"] == {"cpf": "01234567899", "etapa": Etapa.ASSUNTO}
+    assert "R$ 1.000,00" in resultados[-1]["resposta"]
+
+
 @pytest.mark.parametrize("recusa", [
     "Não quero a cotação do euro.", "Não quero só o euro.", "Não quero consultar apenas o euro.", "Não, dólar.",
     "Não quero o euro, só se o dólar tiver baixado.", "Não quero o euro, só dólar ou iene.",

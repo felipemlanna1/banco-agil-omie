@@ -82,6 +82,7 @@ class Sessao(TypedDict, total=False):
     dependentes: int
     opcoes_pendentes: tuple[str, ...]
     moeda_mencionada: str | None
+    sugeriu_outras_moedas: bool
     ultima_troca_publica: tuple[str, str]
 
 
@@ -155,6 +156,14 @@ LIMITE_MENSAGEM = 2_000
 PERGUNTA_NASCIMENTO = "Agora informe sua data de nascimento, no formato DD/MM/AAAA."
 PERGUNTA_VALOR = "Qual limite total você gostaria de ter? Informe o valor em reais, por exemplo R$ 3.000,00."
 PERGUNTA_MOEDA = "Qual moeda deseja consultar em reais? Por exemplo, dólar (USD), euro (EUR) ou libra (GBP)."
+ESCOLHER_OUTRA_MOEDA = (
+    "Digite o nome ou código da moeda que você procura. "
+    "Se preferir consultar seu limite ou pedir um aumento, use «Voltar às opções»."
+)
+EXEMPLOS_ALTERNATIVOS_MOEDA = (
+    "Podemos tentar outras moedas, como dólar canadense (CAD), iene (JPY) ou franco suíço (CHF). "
+    "Digite uma moeda ou use «Voltar às opções» para mudar de assunto."
+)
 ERRO_BASE = "Não consegui acessar os dados agora. Você pode tentar novamente em instantes ou digitar 'sair'."
 PEDIDO_DE_SAIDA = re.compile(
     r"(?:(?:por favor|obrigad[oa]),? )?"
@@ -172,8 +181,15 @@ PEDIDO_DE_SAIDA = re.compile(
     r"(?:[.!?,;]? (?:por favor|obrigad[oa]))?"
 )
 DESISTENCIA_CAMBIO = re.compile(
-    r"(?:nao|nao quero(?: mais| (?:a |uma )?cotacao)?|dispenso|deix[ae] (?:pra|para) la)"
-    r"(?:,? obrigad[oa])?"
+    r"(?:nao|nao quero(?: mais| (?:a |uma )?cotacao)?|dispenso|deix[ae] (?:pra|para) la|"
+    r"(?:quero |pode )?cancelar(?: (?:a |essa )?cotacao)?)"
+    r"(?:,? (?:obrigad[oa]|por favor))?"
+)
+RECUSA_EXEMPLOS_CAMBIO = re.compile(
+    r"(?:(?:nao,? )?(?:quero )?nenhuma(?: (?:dessas|destas|das (?:moedas|opcoes)))?|"
+    r"(?:quero |prefiro )?outra moeda|outras opcoes)"
+    r"(?:,? (?:obrigad[oa]|por favor)|"
+    r"(?:[.,;] *(?:mas )?| mas )(?:(?:so|somente|apenas) )?(?P<preferencia>.+))?"
 )
 ETAPAS_CREDITO = frozenset({Etapa.VALOR, Etapa.CONVITE, Etapa.REANALISE})
 ACOES_CLIENTE = {
@@ -504,6 +520,9 @@ def responder_entrevista(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> 
 def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atualizacao:
     sessao = estado["contexto"]
     espera_moeda = Sessao(cpf=sessao["cpf"], etapa=Etapa.MOEDA)
+    sugeriu_outras = sessao.get("sugeriu_outras_moedas", False)
+    if sugeriu_outras:
+        espera_moeda["sugeriu_outras_moedas"] = True
     mensagem = estado["mensagem"]
     if estado.get("acao") == "cambio":
         moeda = estado.get("moeda")
@@ -512,16 +531,25 @@ def responder_cambio(estado: EstadoTurno, runtime: Runtime[Ferramentas]) -> Atua
         if DESISTENCIA_CAMBIO.fullmatch(texto):
             livre = Sessao(cpf=sessao["cpf"], etapa=Etapa.ASSUNTO)
             return avancar(Fase.TRIAGEM, livre, "Tudo bem, deixamos o câmbio de lado. Como posso ajudar?")
-        preferencia = texto_apos_recusa(texto)
+        recusa_exemplos = RECUSA_EXEMPLOS_CAMBIO.fullmatch(texto)
+        preferencia = recusa_exemplos["preferencia"] if recusa_exemplos else texto_apos_recusa(texto)
         moeda = extrair_preferencia_de_moeda(preferencia) if preferencia is not None else None
+        if recusa_exemplos and moeda is None:
+            espera_moeda["sugeriu_outras_moedas"] = True
+            pergunta = ESCOLHER_OUTRA_MOEDA if sugeriu_outras else EXEMPLOS_ALTERNATIVOS_MOEDA
+            return avancar(Fase.CAMBIO, espera_moeda, pergunta)
         if preferencia != texto and moeda is None:
-            pergunta = "Tudo bem, deixamos essa cotação de lado. Qual moeda você prefere consultar? Para voltar às opções, diga 'mudar de assunto'."
+            pergunta = ESCOLHER_OUTRA_MOEDA if sugeriu_outras else (
+                "Tudo bem, deixamos essa cotação de lado. Qual moeda você prefere consultar? "
+                "Para voltar às opções, diga 'mudar de assunto'."
+            )
             return avancar(Fase.CAMBIO, espera_moeda, pergunta)
     if moeda is None:
         alternativas = moedas_na_mensagem(mensagem)
         if len(alternativas) > 1:
             return avancar(Fase.CAMBIO, espera_moeda, f"Você mencionou {', '.join(sorted(alternativas))}. Qual moeda prefere consultar?")
-        return avancar(Fase.CAMBIO, espera_moeda, PERGUNTA_MOEDA)
+        pergunta = ESCOLHER_OUTRA_MOEDA if sugeriu_outras else PERGUNTA_MOEDA
+        return avancar(Fase.CAMBIO, espera_moeda, pergunta)
     try:
         cotacao = runtime.context.cotar(moeda)
     except (CotacaoIndisponivel, ValueError):

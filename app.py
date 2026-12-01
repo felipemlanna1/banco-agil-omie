@@ -54,7 +54,7 @@ ORIENTACAO_DE_ENTRADA = {
     Etapa.VALOR: "Informe o limite total desejado em reais.",
     Etapa.CONVITE: "Responda sim ou não para continuar.",
     Etapa.REANALISE: "Responda sim ou não para reanalisar.",
-    Etapa.MOEDA: "Digite uma moeda, como dólar ou euro.",
+    Etapa.MOEDA: "Digite o nome ou o código da moeda.",
 }
 ETAPAS_COM_RASCUNHO = frozenset({
     Etapa.NASCIMENTO, Etapa.VALOR, Etapa.CONVITE, Etapa.RENDA, Etapa.EMPREGO,

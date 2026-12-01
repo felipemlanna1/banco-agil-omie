@@ -16,10 +16,13 @@ Em `app.py`, ajuste textos, estrutura e sugestões. Em `banco_agil/interface.css
 
 O estado `mensagem_pendente` contém a entrada somente até o início do processamento. O histórico visual já recebe a versão mascarada. O espaço abaixo das mensagens alterna entre sugestões e espera no mesmo lugar. A configuração `runner.fastReruns = false` mantém a execução serial da sessão entre essas renderizações. O grafo e as ferramentas continuam em `banco_agil/fluxo.py`.
 
+No câmbio, escolhi tratar a recusa como uma etapa da conversa. A primeira recusa abre exemplos diferentes. Na segunda, o assistente orienta a digitar a moeda e oferece a volta aos serviços. Uma lista completa sobrecarregaria a escolha, e cancelar na primeira recusa poderia interromper a intenção da pessoa. A consulta externa exige a escolha de uma única moeda.
+
 ## Como conferir
 
 1. Abra um atendimento com o modelo local ligado. Envie “Olá, como estão as coisas?”. Enquanto o modelo responde, confira o balão enviado, o indicador dentro da conversa e a pausa no envio. Ao chegar a resposta, confira que o indicador desaparece e que o campo volta a aceitar mensagens.
 2. Abra o aplicativo com as regras de atendimento, sem configurar o modelo local. Pergunte “Me fale sobre os usuários e o que você tem aí”. O assistente explica a restrição para dados de terceiros e sugere o próximo passo. Selecione **Consultar limite** e siga as perguntas de identificação com os dados fictícios. Confira os marcadores do CPF e da data no histórico e os atalhos após confirmar a identidade.
 3. Repita a saudação em uma janela estreita com movimento reduzido ativado. Durante a espera, o texto deve continuar legível no histórico.
+4. Depois de se identificar, escolha **Ver cotação** e diga “nenhuma dessas” duas vezes. Confira se o chat oferece primeiro CAD, JPY e CHF e depois aceita um nome livre ou volta aos serviços sem pedir outra identificação.
 
 [Como iniciar a redação local](ia-conversacional.md)
