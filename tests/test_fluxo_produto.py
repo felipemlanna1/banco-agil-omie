@@ -127,6 +127,54 @@ def test_entrevista_persiste_score_e_nova_analise_preserva_recusa(banco: BancoCs
     assert next(cliente["score"] for cliente in clientes if cliente["cpf"] == CPF_DEMO) == "570"
 
 
+def test_entrevista_valida_cada_campo_sem_modelo_repetir_pergunta(banco: BancoCsv, tmp_path: Path):
+    turno = conversa(banco, [CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite", "3000"])[-1]
+    clientes = tmp_path / "clientes.csv"
+    pedidos = tmp_path / "solicitacoes_aumento_limite.csv"
+    clientes_antes, pedidos_antes = clientes.read_bytes(), pedidos.read_bytes()
+
+    def nao_redigir(*_argumentos):
+        pytest.fail("O modelo não pode mudar a próxima pergunta da entrevista.")
+
+    def enviar(mensagem: str, etapa_esperada: Etapa, trecho: str):
+        nonlocal turno
+        turno = processar_turno(
+            mensagem=mensagem,
+            fase=turno["fase"],
+            contexto=turno["contexto"],
+            banco=banco,
+            redator_integral=nao_redigir,
+        )
+        assert turno["contexto"]["etapa"] == etapa_esperada
+        assert turno["origem_resposta"] == "regras"
+        assert trecho in turno["resposta"]
+
+    enviar("sim", Etapa.RENDA, "renda mensal")
+    enviar("Entre 4 e 5 mil", Etapa.RENDA, "um único valor")
+    assert "renda" not in turno["contexto"]
+    enviar("Minha renda mensal é de R$ 5.500,00", Etapa.EMPREGO, "tipo de emprego")
+    assert turno["contexto"]["renda"] == Decimal("5500.00")
+    enviar("Sou analista", Etapa.EMPREGO, "vínculo de trabalho")
+    assert "emprego" not in turno["contexto"]
+    enviar("Atualmente, sou funcionária CLT.", Etapa.DESPESAS, "despesas fixas")
+    assert turno["contexto"]["emprego"] == "formal"
+    enviar("R$ 1.800,123", Etapa.DESPESAS, "só o total")
+    enviar("Minhas despesas fixas mensais são de 1,8 mil reais", Etapa.DEPENDENTES, "dependentes")
+    assert turno["contexto"]["despesas"] == Decimal("1800.00")
+    enviar("1,5", Etapa.DEPENDENTES, "quantidade inteira")
+    enviar("Tenho quatro dependentes", Etapa.DIVIDAS, "dívidas ativas")
+    assert turno["contexto"]["dependentes"] == 4
+    enviar("talvez", Etapa.DIVIDAS, "dívidas ativas")
+    assert clientes.read_bytes() == clientes_antes
+    assert pedidos.read_bytes() == pedidos_antes
+
+    enviar("Estou sem dívidas", Etapa.REANALISE, "Seu score foi atualizado para 522")
+    assert ler_csv(clientes)[0]["score"] == "522"
+    assert pedidos.read_bytes() == pedidos_antes
+    historico = turno["contexto"]["historico_ia"]
+    assert not any("5.500" in entrada or "funcionária" in entrada for entrada, _ in historico)
+
+
 def test_solicita_nova_confirmacao_se_score_mudar_entre_entrevista_e_reanalise(banco: BancoCsv, tmp_path: Path):
     entrevista = conversa(banco, [
         CPF_DEMO, NASCIMENTO_DEMO, "aumentar limite", "3000", "sim", "6000", "formal", "2000", "1", "não",
@@ -157,6 +205,91 @@ def test_recusar_entrevista_preserva_score_e_oferece_novo_assunto(banco: BancoCs
     assert "R$ 1.000,00" in turnos[-1]["resposta"]
     assert len(ler_csv(tmp_path / "solicitacoes_aumento_limite.csv")) == 1
     assert ler_csv(tmp_path / "clientes.csv")[0]["score"] == "350"
+
+
+def test_pedido_de_aumento_preserva_valor_ate_confirmacao(banco: BancoCsv, tmp_path: Path):
+    turnos = conversa(banco, [CPF_DEMO, NASCIMENTO_DEMO, "Gostaria de saber qual o meu score hoje"])
+    assert "não posso consultar seu score" in turnos[-1]["resposta"]
+    solicitacao = processar_turno(
+        mensagem="Quero pedir um possível aumento do meu limite",
+        contexto=turnos[-1]["contexto"],
+        banco=banco,
+        interprete=lambda *_: "explicar_aumento",
+    )
+    assert solicitacao["contexto"]["etapa"] == Etapa.VALOR
+    assert "Qual limite total" in solicitacao["resposta"]
+
+    valor_informado = processar_turno(
+        mensagem="Quero um aumento para 5000",
+        fase=solicitacao["fase"],
+        contexto=solicitacao["contexto"],
+        banco=banco,
+    )
+    pedidos = tmp_path / "solicitacoes_aumento_limite.csv"
+    assert valor_informado["contexto"]["etapa"] == Etapa.CONFIRMAR_VALOR
+    assert valor_informado["contexto"]["limite_pendente"] == Decimal("5000")
+    assert "R$ 5.000,00" in valor_informado["resposta"]
+    assert ler_csv(pedidos) == []
+
+    confirmado = processar_turno(
+        mensagem="Sim quero pedir um aumento",
+        fase=valor_informado["fase"],
+        contexto=valor_informado["contexto"],
+        banco=banco,
+    )
+    assert confirmado["contexto"]["etapa"] == Etapa.CONVITE
+    assert "R$ 5.000,00" in confirmado["resposta"] and "rejeitado" in confirmado["resposta"]
+    valores_registrados = [Decimal(pedido["novo_limite_solicitado"]) for pedido in ler_csv(pedidos)]
+    assert valores_registrados == [Decimal("5000")]
+
+
+def test_cancelar_ou_corrigir_o_valor_nao_registra_pedido(banco: BancoCsv, tmp_path: Path):
+    aguardando = conversa(
+        banco, [CPF_DEMO, NASCIMENTO_DEMO, "Gostaria de aumentar meu limite para R$ 3.500,00"]
+    )[-1]
+    assert aguardando["contexto"]["etapa"] == Etapa.CONFIRMAR_VALOR
+
+    ambigua = processar_turno(
+        mensagem="Sim, mas ainda estou pensando",
+        fase=aguardando["fase"], contexto=aguardando["contexto"], banco=banco,
+    )
+    assert ambigua["contexto"] == aguardando["contexto"]
+    corrigida = processar_turno(
+        mensagem="Quero um aumento para 5000",
+        fase=aguardando["fase"], contexto=aguardando["contexto"], banco=banco,
+    )
+    assert corrigida["contexto"]["etapa"] == Etapa.CONFIRMAR_VALOR
+    assert corrigida["contexto"]["limite_pendente"] == Decimal("5000")
+    cancelada = processar_turno(
+        mensagem="Não",
+        fase=corrigida["fase"], contexto=corrigida["contexto"], banco=banco,
+    )
+    assert cancelada["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert "limite_pendente" not in cancelada["contexto"]
+    assert ler_csv(tmp_path / "solicitacoes_aumento_limite.csv") == []
+
+
+def test_pedido_distingue_explicacao_de_valor_invalido(banco: BancoCsv, tmp_path: Path):
+    turnos = conversa(banco, [
+        CPF_DEMO, NASCIMENTO_DEMO, "Como funciona um aumento de limite?",
+        "Quero aumentar meu limite para R$ 5.00,00",
+    ])
+    assert turnos[-2]["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert "O banco avalia" in turnos[-2]["resposta"]
+    assert turnos[-1]["contexto"]["etapa"] == Etapa.VALOR
+    assert "valor válido em reais" in turnos[-1]["resposta"]
+    assert "limite_pendente" not in turnos[-1]["contexto"]
+    assert ler_csv(tmp_path / "solicitacoes_aumento_limite.csv") == []
+
+
+def test_pedido_sem_identificacao_nao_carrega_autorizacao_para_depois(banco: BancoCsv, tmp_path: Path):
+    turnos = conversa(banco, ["Quero um aumento para 5000", CPF_DEMO, NASCIMENTO_DEMO, "Sim"])
+    assert turnos[1]["contexto"]["etapa"] == Etapa.CPF
+    assert turnos[1]["contexto"]["assunto_identificacao"] == "aumento"
+    assert "CPF" in turnos[1]["resposta"]
+    assert all("limite_pendente" not in turno["contexto"] for turno in turnos)
+    assert turnos[-1]["contexto"]["etapa"] == Etapa.ASSUNTO
+    assert ler_csv(tmp_path / "solicitacoes_aumento_limite.csv") == []
 
 
 @pytest.mark.parametrize(("resposta", "score"), [("sim", "370"), ("tenho", "370"), ("não", "570"), ("não tenho", "570")])

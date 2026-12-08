@@ -10,7 +10,12 @@ from langgraph.graph import END, START, StateGraph
 from banco_agil import agente_ia
 from banco_agil.conversa_ia import redigir_acolhimento_identificacao, redigir_localmente
 from banco_agil.fluxos.cambio import responder_cambio
-from banco_agil.fluxos.credito import ETAPAS_CREDITO, PERGUNTAS_ENTREVISTA, responder_credito, responder_entrevista
+from banco_agil.fluxos.credito import (
+    ETAPAS_CREDITO,
+    PERGUNTAS_ENTREVISTA,
+    responder_credito,
+    responder_entrevista,
+)
 from banco_agil.fluxos.entrada import (
     CPF_NO_ASSUNTO,
     DUVIDA_SCORE,
@@ -39,10 +44,19 @@ from banco_agil.fluxos.estado import (
     ResultadoTurno,
     Sessao,
 )
-from banco_agil.fluxos.ia import interpretar_com_ia, redigir_conversa_publica, redigir_resposta_do_turno
+from banco_agil.fluxos.ia import (
+    interpretar_com_ia,
+    redigir_conversa_publica,
+    redigir_resposta_do_turno,
+)
 from banco_agil.fluxos.triagem import ACOES_CLIENTE, responder_triagem
 from banco_agil.integracoes import consultar_cotacao, identificar_intencao
-from banco_agil.linguagem import PEDIDO_DADOS_DE_TERCEIROS, VOLTAR_OPCOES, pergunta_sobre_historico, texto_simples
+from banco_agil.linguagem import (
+    PEDIDO_DADOS_DE_TERCEIROS,
+    VOLTAR_OPCOES,
+    pergunta_sobre_historico,
+    texto_simples,
+)
 from banco_agil.negocio import BancoCsv
 
 
@@ -61,11 +75,16 @@ def rotear_turno(estado: EstadoTurno) -> Destino:
     if PEDIDO_DE_SAIDA.fullmatch(texto):
         return "encerrar"
     cpf = sessao.get("cpf")
-    if PEDIDO_DADOS_DE_TERCEIROS.search(texto) or estado.get("intencao_ia") in {"documento", "privacidade"}:
+    if PEDIDO_DADOS_DE_TERCEIROS.search(texto) or estado.get("intencao_ia") in {
+        "documento",
+        "privacidade",
+    }:
         return "privacidade"
     if cpf and any(re.sub(r"\D", "", alvo) != cpf for alvo in CPF_NO_ASSUNTO.findall(texto)):
         return "privacidade"
-    if estado.get("intencao_ia") == "explicar_score" or (TEMA_SCORE.search(texto) and DUVIDA_SCORE.search(texto)):
+    if estado.get("intencao_ia") == "explicar_score" or (
+        TEMA_SCORE.search(texto) and DUVIDA_SCORE.search(texto)
+    ):
         return "explicar_score"
     if pergunta_sobre_historico(texto):
         return "retomar_conversa"
@@ -101,18 +120,47 @@ _fluxo.add_node("encerrar", encerrar_atendimento)
 _fluxo.add_node("ja_encerrado", responder_conversa_encerrada)
 _fluxo.add_node("retomar_conversa", retomar_conversa)
 _fluxo.add_edge(START, "interpretar")
-_fluxo.add_conditional_edges("interpretar", rotear_turno, {
-    fase: fase for fase in (
-        "triagem", "privacidade", "explicar_score", "fora_escopo", "credito", "entrevista", "cambio", "encerrar", "ja_encerrado",
-        "retomar_conversa",
-    )
-})
 _fluxo.add_conditional_edges(
-    "triagem", destino_interno, {"conversa_publica": "conversa_publica", "credito": "credito", "cambio": "cambio", "fim": "redigir_resposta"},
+    "interpretar",
+    rotear_turno,
+    {
+        fase: fase
+        for fase in (
+            "triagem",
+            "privacidade",
+            "explicar_score",
+            "fora_escopo",
+            "credito",
+            "entrevista",
+            "cambio",
+            "encerrar",
+            "ja_encerrado",
+            "retomar_conversa",
+        )
+    },
 )
-_fluxo.add_conditional_edges("credito", destino_interno, {"entrevista": "entrevista", "fim": "redigir_resposta"})
+_fluxo.add_conditional_edges(
+    "triagem",
+    destino_interno,
+    {
+        "conversa_publica": "conversa_publica",
+        "credito": "credito",
+        "cambio": "cambio",
+        "fim": "redigir_resposta",
+    },
+)
+_fluxo.add_conditional_edges(
+    "credito", destino_interno, {"entrevista": "entrevista", "fim": "redigir_resposta"}
+)
 for _no in (
-    "conversa_publica", "privacidade", "explicar_score", "fora_escopo", "entrevista", "cambio", "encerrar", "ja_encerrado",
+    "conversa_publica",
+    "privacidade",
+    "explicar_score",
+    "fora_escopo",
+    "entrevista",
+    "cambio",
+    "encerrar",
+    "ja_encerrado",
     "retomar_conversa",
 ):
     _fluxo.add_edge(_no, "redigir_resposta")
@@ -146,16 +194,25 @@ def processar_turno(
         mensagem = ""
     ia_ativa = agente_ia.ia_configurada() and redator is None and acolhedor is None
     composicao = redator_integral or (agente_ia.redigir if ia_ativa else None)
+    analise_integrada = ia_ativa and interprete is None and redator_integral is None
     ferramentas = Ferramentas(
         banco or BancoCsv(PASTA_DADOS),
         classificador or identificar_intencao,
         cotar or consultar_cotacao,
         redator or redigir_localmente,
         acolhedor or ((lambda _evento: None) if composicao else redigir_acolhimento_identificacao),
-        interprete or (agente_ia.entender if ia_ativa else None),
+        interprete or (agente_ia.entender if ia_ativa and not analise_integrada else None),
         composicao,
+        agente_ia.analisar_conversa if analise_integrada else None,
     )
-    resultado = _grafo.invoke({"mensagem": mensagem, "fase": fase, "contexto": sessao}, context=ferramentas)
+    resultado = _grafo.invoke(
+        {
+            "mensagem": mensagem,
+            "fase": fase,
+            "contexto": sessao,
+        },
+        context=ferramentas,
+    )
     return {
         "fase": resultado["fase"],
         "resposta": resultado["resposta"],

@@ -5,6 +5,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from app import texto_para_historico
+from banco_agil import entrada_estruturada
 from banco_agil.fluxo import Etapa, Fase
 
 
@@ -28,11 +29,13 @@ def test_historico_mascara_identificadores_ao_lado_de_texto_livre():
         (Etapa.CPF, "Quais serviços vocês oferecem?", "Quais serviços vocês oferecem?"),
         (Etapa.CPF, "O CPF é 11 dígitos?", "O CPF é 11 dígitos?"),
         (Etapa.CPF, "Meu CPF é 012.345.678-99", "Meu CPF é [CPF informado]"),
+        (Etapa.CPF, "Meu CPF fictício é: 012.345.678-99", "Meu CPF fictício é: [CPF informado]"),
         (Etapa.CPF, "Meu CPF é 012.345, digitei só o começo", "Meu CPF é [CPF informado], digitei só o começo"),
         (Etapa.CPF, "012.345.", "[CPF informado]"),
         (Etapa.NASCIMENTO, "Por que vocês pedem a data de nascimento?", "Por que vocês pedem a data de nascimento?"),
         (Etapa.NASCIMENTO, "Vocês pedem a data de nascimento 2 vezes?", "Vocês pedem a data de nascimento 2 vezes?"),
         (Etapa.NASCIMENTO, "Eu nasci em 20/05/1990", "Eu nasci em [data informada]"),
+        (Etapa.NASCIMENTO, "Eu nasci no dia 20 / 05 / 1990", "Eu nasci no dia [data informada]"),
         (Etapa.NASCIMENTO, "Eu nasci em 20 de maio de 1990", "Eu nasci em [data informada]"),
         (Etapa.NASCIMENTO, "20/05", "[data informada]"),
         (Etapa.NASCIMENTO, "Minha data de nascimento é 20/05, falta o ano", "Minha data de nascimento é [data informada], falta o ano"),
@@ -143,6 +146,40 @@ def test_atalho_publico_de_identificacao_abre_coleta(tmp_path, monkeypatch):
     ui.button(key="servico-publico-Quero me identificar").click().run()
     assert ui.session_state.turno["contexto"]["identificacao_solicitada"]
     assert "cpf" not in ui.session_state.turno["contexto"]
+
+
+def test_confirmacoes_do_fluxo_e_pergunta_da_entrevista_aparecem_na_interface(tmp_path, monkeypatch):
+    monkeypatch.setenv("BANCO_AGIL_DADOS_DIR", str(tmp_path))
+    monkeypatch.delenv("BANCO_AGIL_MODELO_LOCAL", raising=False)
+    monkeypatch.setattr(
+        entrada_estruturada, "pedir_texto",
+        lambda *_, **__: '{"campo":"renda","selecao":"valor"}',
+    )
+    ui = AppTest.from_file(APP).run()
+    autenticar(ui)
+    ui.chat_input[0].set_value("Quero um aumento para 5000").run()
+
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.CONFIRMAR_VALOR
+    assert "R$ 5.000,00" in ui.session_state.historico[-1][1]
+    arquivo_pedidos = tmp_path / "solicitacoes_aumento_limite.csv"
+    with arquivo_pedidos.open(newline="", encoding="utf-8") as arquivo:
+        assert list(csv.DictReader(arquivo)) == []
+
+    ui.button(key="aceitar-etapa").click().run()
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.CONVITE
+    ui.button(key="aceitar-etapa").click().run()
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.RENDA
+    ui.chat_input[0].set_value("No fim do mês, entram R$ 4,2 mil de salário.").run()
+
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.RENDA
+    assert "R$ 4.200,00" in ui.session_state.historico[-1][1]
+    assert ui.session_state.historico[-2] == ("user", "[renda informada]")
+    assert ui.session_state.turno["origem_resposta"] == "ia_local_e_regras"
+    assert ui.button(key="aceitar-etapa").label == "Confirmar dado"
+    ui.button(key="aceitar-etapa").click().run()
+    assert ui.session_state.turno["contexto"]["etapa"] == Etapa.EMPREGO
+    assert "tipo de emprego" in ui.session_state.historico[-1][1]
+    assert not ui.exception
 
 
 def test_recusa_de_cpf_exibe_atalhos_publicos_em_vez_de_insistir_na_identificacao(tmp_path, monkeypatch):

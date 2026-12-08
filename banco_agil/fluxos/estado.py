@@ -6,7 +6,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Literal, NotRequired, Protocol, TypedDict
 
-from banco_agil.agente_ia import ContextoAgente
+from banco_agil.agente_ia import AnaliseConversa, ContextoAgente
 from banco_agil.conversa_ia import EventoIdentificacao
 from banco_agil.negocio import BancoCsv
 
@@ -24,6 +24,7 @@ class Etapa(StrEnum):
     NASCIMENTO = "nascimento"
     ASSUNTO = "assunto"
     VALOR = "valor"
+    CONFIRMAR_VALOR = "confirmar_valor"
     CONVITE = "convite"
     RENDA = "renda"
     EMPREGO = "emprego"
@@ -49,7 +50,9 @@ class Sessao(TypedDict, total=False):
     limite_pendente: Decimal
     score_pendente: int
     renda: Decimal
+    valor_entrevista_pendente: Decimal
     emprego: str
+    emprego_pendente: str
     despesas: Decimal
     dependentes: int
     opcoes_pendentes: tuple[str, ...]
@@ -60,13 +63,24 @@ class Sessao(TypedDict, total=False):
 
 
 Destino = Literal[
-    "fim", "triagem", "conversa_publica", "privacidade", "fora_escopo", "explicar_score", "credito",
-    "entrevista", "cambio", "encerrar", "ja_encerrado", "retomar_conversa",
+    "fim",
+    "triagem",
+    "conversa_publica",
+    "privacidade",
+    "fora_escopo",
+    "explicar_score",
+    "credito",
+    "entrevista",
+    "cambio",
+    "encerrar",
+    "ja_encerrado",
+    "retomar_conversa",
 ]
 OrigemResposta = Literal["regras", "ia_local", "ia_local_e_regras", "contingencia"]
 Redator = Callable[[str, tuple[str, str] | None], str | None]
 Acolhedor = Callable[[EventoIdentificacao], str | None]
 Interprete = Callable[[str, ContextoAgente, Mapping[str, str]], str | None]
+AnalisadorConversa = Callable[[str, ContextoAgente, Mapping[str, str]], AnaliseConversa | None]
 RedatorIntegral = Callable[[str, ContextoAgente, tuple[str, ...]], str | None]
 
 
@@ -101,6 +115,7 @@ class Ferramentas:
     acolher: Acolhedor
     entender: Interprete | None
     redigir_turno: RedatorIntegral | None
+    analisar_conversa: AnalisadorConversa | None = None
 
 
 class EstadoTurno(TypedDict):
@@ -113,6 +128,7 @@ class EstadoTurno(TypedDict):
     acao: NotRequired[str]
     moeda: NotRequired[str | None]
     intencao_ia: NotRequired[str]
+    analise_ia: NotRequired[AnaliseConversa | None]
     mensagem_ia: NotRequired[str]
     historico_ia: NotRequired[tuple[tuple[str, str], ...]]
     fatos: NotRequired[tuple[str, ...]]
@@ -134,12 +150,15 @@ class Atualizacao(TypedDict, total=False):
     acao: str
     moeda: str | None
     intencao_ia: str
+    analise_ia: AnaliseConversa | None
     mensagem_ia: str
     historico_ia: tuple[tuple[str, str], ...]
     fatos: tuple[str, ...]
 
 
-MAIS_OPCOES = "Você pode consultar o limite, solicitar um aumento ou pedir uma cotação. Como posso ajudar?"
+MAIS_OPCOES = (
+    "Você pode consultar o limite, solicitar um aumento ou pedir uma cotação. Como posso ajudar?"
+)
 LIMITE_MENSAGEM = 2_000
 ERRO_BASE = "Não consegui acessar os dados agora."
 
@@ -147,6 +166,7 @@ ERRO_BASE = "Não consegui acessar os dados agora."
 TAREFAS_DA_ETAPA = {
     Etapa.NASCIMENTO: "Próximo dado solicitado pelo fluxo: data de nascimento fictícia no formato DD/MM/AAAA.",
     Etapa.VALOR: "Próximo dado solicitado pelo fluxo: novo limite total desejado em reais.",
+    Etapa.CONFIRMAR_VALOR: "A solicitação só pode ser registrada após a confirmação do valor informado.",
     Etapa.CONVITE: "A entrevista é opcional e exige confirmação expressa antes de começar.",
     Etapa.RENDA: "Campo atual da entrevista: renda mensal em reais.",
     Etapa.EMPREGO: "Campo atual da entrevista: tipo de emprego formal, autônomo ou desempregado.",
@@ -158,10 +178,21 @@ TAREFAS_DA_ETAPA = {
 }
 
 
-def avancar(fase: Fase, sessao: Sessao, resposta: str, *, fatos: tuple[str, ...] = ()) -> Atualizacao:
-    return {"fase": fase, "contexto": sessao, "resposta": resposta, "destino": "fim", "fatos": fatos}
+def avancar(
+    fase: Fase, sessao: Sessao, resposta: str, *, fatos: tuple[str, ...] = ()
+) -> Atualizacao:
+    return {
+        "fase": fase,
+        "contexto": sessao,
+        "resposta": resposta,
+        "destino": "fim",
+        "fatos": fatos,
+    }
 
 
-def responder_por_regra(fase: Fase, sessao: Sessao, resposta: str) -> Atualizacao:
+def responder_por_regra(
+    fase: Fase, sessao: Sessao, resposta: str, *,
+    origem: Literal["regras", "ia_local_e_regras"] = "regras",
+) -> Atualizacao:
     """Entrega a resposta obrigatória definida pelo fluxo."""
-    return {**avancar(fase, sessao, resposta), "origem_resposta": "regras"}
+    return {**avancar(fase, sessao, resposta), "origem_resposta": origem}

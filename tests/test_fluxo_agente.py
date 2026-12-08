@@ -152,9 +152,7 @@ def test_memoria_retem_apenas_resumo_seguro_apos_mudar_etapa():
 
     def responder(mensagem, contexto, fatos):
         viu.append((mensagem, contexto, fatos))
-        if "Sessão identificada: sim" in contexto.estado:
-            return "Sua identidade foi confirmada. Como quer seguir?"
-        return "Use a data de nascimento fictícia disponível na demonstração."
+        return "Tudo certo por aqui. Como posso ajudar?"
 
     inicial = processar_turno(
         mensagem="012.345.678-99", banco=banco, redator_integral=responder,
@@ -162,8 +160,14 @@ def test_memoria_retem_apenas_resumo_seguro_apos_mudar_etapa():
     autenticado = processar_turno(
         mensagem="20/05/1990", banco=banco, contexto=inicial["contexto"], redator_integral=responder,
     )
-    assert autenticado["origem_resposta"] == "ia_local_e_regras"
+    assert autenticado["origem_resposta"] == "regras"
     assert len(autenticado["contexto"]["historico_ia"]) == 2
+    assert not viu
+    processar_turno(
+        mensagem="Tudo bem?", banco=banco, contexto=autenticado["contexto"], redator_integral=responder,
+    )
+    assert len(viu) == 1
+    assert viu[0][1].historico == autenticado["contexto"]["historico_ia"]
     assert all(dado not in repr(viu) for dado in ("012.345.678-99", "01234567899", "20/05/1990"))
 
 
@@ -218,14 +222,17 @@ def test_identificacao_confirmada_nao_libera_oferta_de_saldo():
         def autenticar(self, _cpf, _nascimento):
             return True
 
+    def nao_redigir(*_):
+        pytest.fail("A confirmação de identidade é escrita pelo fluxo.")
+
     resultado = processar_turno(
         mensagem="20/05/1990",
         contexto={"etapa": Etapa.NASCIMENTO, "cpf_candidato": "01234567899", "assunto_identificacao": "limite"},
         banco=BancoComCadastro(),
-        redator_integral=lambda *_: "Identidade confirmada. Quer consultar o limite de crédito ou o saldo em conta?",
+        redator_integral=nao_redigir,
     )
 
-    assert resultado["origem_resposta"] == "contingencia"
+    assert resultado["origem_resposta"] == "regras"
     assert "saldo" not in resultado["resposta"]
     assert "opcoes_pendentes" not in resultado["contexto"]
 
@@ -244,19 +251,26 @@ def test_redacao_pode_explicar_que_consulta_de_saldo_nao_esta_disponivel(saida):
 
     assert resultado["origem_resposta"] == "ia_local_e_regras"
     assert resultado["resposta"] == saida
+    assert not resultado["contexto"].get("identificacao_solicitada")
 
 
-def test_revisao_de_resposta_incorreta_nao_reexecuta_a_consulta():
+def test_redacao_incorreta_usa_resultado_verificado_sem_tentar_outra_inferencia():
     banco = BancoDeTeste()
-    redacoes = iter(("Seu limite é R$ 990.000,00.", "Conferi o seu limite vigente. Ele é de R$ 1.000,00."))
+    chamadas = []
+
+    def redigir(*_):
+        chamadas.append(1)
+        return "Seu limite é R$ 990.000,00."
+
     primeiro = processar_turno(
         mensagem="consultar limite", contexto={"cpf": "01234567899", "etapa": Etapa.ASSUNTO},
-        banco=banco, redator_integral=lambda *_: next(redacoes),
+        banco=banco, redator_integral=redigir,
     )
 
     assert banco.consultas == ["01234567899"]
-    assert primeiro["origem_resposta"] == "ia_local_e_regras"
-    assert primeiro["resposta"].endswith("R$ 1.000,00.")
+    assert chamadas == [1]
+    assert primeiro["origem_resposta"] == "contingencia"
+    assert "R$ 1.000,00" in primeiro["resposta"]
     assert "990.000,00" not in repr(primeiro["contexto"]["historico_ia"])
 
 

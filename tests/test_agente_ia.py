@@ -57,13 +57,14 @@ def test_redigir_separa_os_fatos_da_mensagem_e_mantem_o_valor(monkeypatch):
     assert texto == "Você tem R$ 1.500,00 disponíveis. Quer saber mais sobre o limite?"
 
 
-def test_revisao_sem_numeros_pede_o_texto_em_formato_restrito(monkeypatch):
-    def pedir(_mensagens, *, formato_resposta, **_):
-        assert formato_resposta["schema"]["properties"]["resposta"]["pattern"] == "^[^0-9]+$"
-        return '{"resposta":"Uma cotação mostra quanto uma moeda vale em outra."}'
+def test_redacao_usada_no_chat_tem_limites_de_espera_e_de_texto(monkeypatch):
+    def pedir(_mensagens, *, max_tokens, timeout, **_):
+        assert max_tokens == 104
+        assert timeout == 7
+        return "Uma cotação mostra quanto uma moeda vale em outra."
 
     monkeypatch.setattr(agente_ia, "_pedir_texto", pedir)
-    contexto = agente_ia.ContextoAgente("Conversa pública.", (), revisao=True)
+    contexto = agente_ia.ContextoAgente("Conversa pública.", ())
 
     assert agente_ia.redigir("O que é câmbio?", contexto, ()) == "Uma cotação mostra quanto uma moeda vale em outra."
 

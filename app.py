@@ -17,16 +17,19 @@ from banco_agil.negocio import BancoCsv
 RAIZ = Path(__file__).resolve().parent
 _logger = logging.getLogger(__name__)
 CPF = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
-NASCIMENTO = re.compile(r"(?<!\d)(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})(?!\d)")
+NASCIMENTO = re.compile(r"(?<!\d)(?:\d{2}\s*/\s*\d{2}\s*/\s*\d{4}|\d{4}-\d{2}-\d{2})(?!\d)")
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b")
-TELEFONE = re.compile(r"(?<!\d)(?:\+55[ .-]?)?(?:\(\d{2}\)[ .-]?|\d{2}[ .-])9?\d{4}[ .-]?\d{4}(?!\d)")
+TELEFONE = re.compile(
+    r"(?<!\d)(?:\+55[ .-]?)?(?:\(\d{2}\)[ .-]?|\d{2}[ .-])9?\d{4}[ .-]?\d{4}(?!\d)"
+)
 VALOR_NUMERICO = r"\d(?:[\d./ -]*\d)?"
 DATA_POR_EXTENSO = (
     r"\d{1,2}\s+de\s+(?:janeiro|fevereiro|mar[cç]o|abril|maio|junho|julho|"
     r"agosto|setembro|outubro|novembro|dezembro)(?:\s+de\s+\d{1,4})?\b"
 )
 CPF_DECLARADO = re.compile(
-    rf"(\bcpf\b(?:\s+(?:é|e))?\s*[:=]?\s*){VALOR_NUMERICO}(?!\d|\s+d[ií]gitos\b)",
+    rf"(\bcpf\b(?:\s+fict[ií]cio)?(?:\s+(?:é|e))?\s*[:=]?\s*)"
+    rf"{VALOR_NUMERICO}(?!\d|\s+d[ií]gitos\b)",
     re.IGNORECASE,
 )
 NASCIMENTO_DECLARADO = re.compile(
@@ -41,8 +44,10 @@ TELEFONE_DECLARADO = re.compile(
 CPF_PARCIAL = re.compile(VALOR_NUMERICO)
 NASCIMENTO_PARCIAL = re.compile(rf"(?:{DATA_POR_EXTENSO}|{VALOR_NUMERICO})", re.IGNORECASE)
 RESPOSTAS_PRIVADAS = {
-    "renda": "[renda informada]", "emprego": "[ocupação informada]",
-    "despesas": "[despesas informadas]", "dependentes": "[dependentes informados]",
+    "renda": "[renda informada]",
+    "emprego": "[ocupação informada]",
+    "despesas": "[despesas informadas]",
+    "dependentes": "[dependentes informados]",
     "dividas": "[resposta informada]",
 }
 ATALHOS = (
@@ -58,15 +63,35 @@ ORIENTACOES_PUBLICAS = (
 ORIENTACAO_DE_ENTRADA = {
     Etapa.CPF: "Use o CPF fictício em Dados para testar.",
     Etapa.NASCIMENTO: "Use o formato DD/MM/AAAA.",
-    Etapa.VALOR: "Informe o limite total desejado em reais.",
-    Etapa.CONVITE: "Responda sim ou não para continuar.",
-    Etapa.REANALISE: "Responda sim ou não para reanalisar.",
+    Etapa.VALOR: "Informe o novo limite total em reais.",
+    Etapa.CONFIRMAR_VALOR: "Confirme o pedido ou digite outro valor.",
+    Etapa.RENDA: "Informe a renda mensal em reais, como R$ 4.500,00.",
+    Etapa.EMPREGO: "Informe se trabalha com carteira, por conta própria ou está sem trabalho.",
+    Etapa.DESPESAS: "Informe o total mensal de despesas fixas em reais.",
+    Etapa.DEPENDENTES: "Informe uma quantidade inteira, a partir de zero.",
+    Etapa.DIVIDAS: "Responda sim ou não.",
     Etapa.MOEDA: "Digite o nome ou o código da moeda.",
 }
-ETAPAS_COM_RASCUNHO = frozenset({
-    Etapa.NASCIMENTO, Etapa.VALOR, Etapa.CONVITE, Etapa.RENDA, Etapa.EMPREGO,
-    Etapa.DESPESAS, Etapa.DEPENDENTES, Etapa.DIVIDAS, Etapa.REANALISE, Etapa.MOEDA,
-})
+ETAPAS_COM_RASCUNHO = frozenset(
+    {
+        Etapa.NASCIMENTO,
+        Etapa.VALOR,
+        Etapa.CONFIRMAR_VALOR,
+        Etapa.CONVITE,
+        Etapa.RENDA,
+        Etapa.EMPREGO,
+        Etapa.DESPESAS,
+        Etapa.DEPENDENTES,
+        Etapa.DIVIDAS,
+        Etapa.REANALISE,
+        Etapa.MOEDA,
+    }
+)
+CONFIRMACOES_DO_FLUXO = {
+    Etapa.CONFIRMAR_VALOR: ("Confirmar pedido", "Cancelar pedido"),
+    Etapa.CONVITE: ("Fazer entrevista", "Agora não"),
+    Etapa.REANALISE: ("Reanalisar pedido", "Agora não"),
+}
 VOLTAR = "Quero mudar de assunto"
 ENCERRAR = "Quero sair agora"
 EXPLICACAO_PUBLICA = {
@@ -115,7 +140,12 @@ def exibir_mensagem(papel: str, texto: str, indice: int, origem: str | None) -> 
 
 
 def exibir_marca() -> None:
-    with st.container(key="marca_banco", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    with st.container(
+        key="marca_banco",
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+    ):
         with st.container(key="identidade_banco", horizontal=True, vertical_alignment="center"):
             with st.container(key="simbolo_banco"):
                 st.markdown(":material/account_balance:")
@@ -144,7 +174,7 @@ def escolher_servico_publico(*, sem_identificacao: bool, assunto: str | None) ->
 INDICADOR_DE_ESPERA = (
     '<div class="banco-progresso" role="status">'
     '<span class="banco-progresso-pontos" aria-hidden="true"><i></i><i></i><i></i></span>'
-    '<span>Preparando a resposta…</span></div>'
+    "<span>Preparando a resposta…</span></div>"
 )
 
 
@@ -159,7 +189,13 @@ def escolher_atalho(*, ocupado: bool) -> str | None:
 
 
 def reiniciar_conversa() -> None:
-    for chave in ("turno", "historico", "origens_historico", "confirmar_reinicio", "mensagem_pendente"):
+    for chave in (
+        "turno",
+        "historico",
+        "origens_historico",
+        "confirmar_reinicio",
+        "mensagem_pendente",
+    ):
         st.session_state.pop(chave, None)
 
 
@@ -172,17 +208,28 @@ def solicitar_reinicio(em_andamento: bool) -> None:
 
 def oferecer_reinicio(*, em_andamento: bool, ocupado: bool) -> None:
     st.button(
-        "Novo atendimento", key="novo-atendimento", width="stretch", icon=":material/add:",
-        on_click=solicitar_reinicio, args=(em_andamento,), disabled=ocupado,
+        "Novo atendimento",
+        key="novo-atendimento",
+        width="stretch",
+        icon=":material/add:",
+        on_click=solicitar_reinicio,
+        args=(em_andamento,),
+        disabled=ocupado,
     )
     if st.session_state.get("confirmar_reinicio"):
         st.warning("Reiniciar descarta as respostas desta operação em andamento.")
         st.button(
-            "Continuar atendimento", key="continuar-atendimento", width="stretch",
-            on_click=st.session_state.pop, args=("confirmar_reinicio", None),
+            "Continuar atendimento",
+            key="continuar-atendimento",
+            width="stretch",
+            on_click=st.session_state.pop,
+            args=("confirmar_reinicio", None),
         )
         st.button(
-            "Reiniciar conversa", key="confirmar-reinicio", type="primary", width="stretch",
+            "Reiniciar conversa",
+            key="confirmar-reinicio",
+            type="primary",
+            width="stretch",
             on_click=reiniciar_conversa,
         )
 
@@ -190,12 +237,19 @@ def oferecer_reinicio(*, em_andamento: bool, ocupado: bool) -> None:
 def escolher_comando(*, pode_voltar: bool, ocupado: bool) -> str | None:
     with st.container(key="controles_banco"):
         clicou_voltar = pode_voltar and st.button(
-            "Voltar às opções", help="Cancela a operação atual", key="cancelar-operacao",
-            width="stretch", icon=":material/arrow_back:", disabled=ocupado,
+            "Voltar às opções",
+            help="Cancela a operação atual",
+            key="cancelar-operacao",
+            width="stretch",
+            icon=":material/arrow_back:",
+            disabled=ocupado,
         )
         if st.button(
-            "Encerrar atendimento", key="encerrar-atendimento", width="stretch",
-            icon=":material/logout:", disabled=ocupado,
+            "Encerrar atendimento",
+            key="encerrar-atendimento",
+            width="stretch",
+            icon=":material/logout:",
+            disabled=ocupado,
         ):
             return ENCERRAR
         return VOLTAR if clicou_voltar else None
@@ -231,6 +285,9 @@ def main() -> None:
     opcoes_pendentes = contexto.get("opcoes_pendentes", ())
     escolha_pendente = bool(opcoes_pendentes)
     assunto_livre = autenticado and etapa == Etapa.ASSUNTO and not escolha_pendente
+    botoes_da_etapa = CONFIRMACOES_DO_FLUXO.get(etapa)
+    if contexto.get("emprego_pendente") or contexto.get("valor_entrevista_pendente") is not None:
+        botoes_da_etapa = ("Confirmar dado", "Corrigir dado")
 
     with st.container(key="painel_banco"):
         coluna_chat, coluna_apoio = st.columns([3, 1], gap="small")
@@ -254,6 +311,13 @@ def main() -> None:
                         confirmacao = "sim"
                     if st.button("Agora não", key="recusar-operacao"):
                         confirmacao = "não"
+            elif not encerrado and autenticado and botoes_da_etapa:
+                aceitar, recusar = botoes_da_etapa
+                with rodape_do_historico.container(horizontal=True):
+                    if st.button(aceitar, key="aceitar-etapa"):
+                        confirmacao = "sim"
+                    if st.button(recusar, key="recusar-etapa"):
+                        confirmacao = "não"
             elif not encerrado and not autenticado and etapa == Etapa.CPF and not aguardando_cpf:
                 with rodape_do_historico.container():
                     servico_publico = escolher_servico_publico(
@@ -264,14 +328,26 @@ def main() -> None:
         with st.container(key="entrada_banco"):
             if encerrado:
                 st.button(
-                    "Novo atendimento", key="novo-apos-encerramento", type="primary",
-                    icon=":material/add:", on_click=reiniciar_conversa,
+                    "Novo atendimento",
+                    key="novo-apos-encerramento",
+                    type="primary",
+                    icon=":material/add:",
+                    on_click=reiniciar_conversa,
                 )
             dica_de_entrada = st.empty()
             orientacao = ORIENTACAO_DE_ENTRADA.get(etapa)
-            if orientacao and not encerrado and not ocupado and (etapa != Etapa.CPF or aguardando_cpf):
+            if (
+                orientacao
+                and not encerrado
+                and not ocupado
+                and (etapa != Etapa.CPF or aguardando_cpf)
+            ):
                 dica_de_entrada.caption(orientacao)
-            entrada = st.chat_input("Digite sua mensagem", disabled=encerrado or ocupado, max_chars=LIMITE_MENSAGEM)
+            entrada = st.chat_input(
+                "Digite sua mensagem",
+                disabled=encerrado or ocupado,
+                max_chars=LIMITE_MENSAGEM,
+            )
 
     comando = None
     with coluna_apoio, st.container(key="apoio_banco"):
@@ -283,8 +359,12 @@ def main() -> None:
                 st.badge("Sessão identificada", color="green", icon=":material/verified_user:")
             else:
                 st.badge("Identificação pendente", color="gray", icon=":material/person:")
-            oferecer_reinicio(em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente, ocupado=ocupado)
-            comando = escolher_comando(pode_voltar=autenticado and not assunto_livre, ocupado=ocupado)
+            oferecer_reinicio(
+                em_andamento=etapa in ETAPAS_COM_RASCUNHO or escolha_pendente, ocupado=ocupado
+            )
+            comando = escolher_comando(
+                pode_voltar=autenticado and not assunto_livre, ocupado=ocupado
+            )
         st.divider()
         rotulo_de_origem = st.empty()
         if len(historico) > 1 and not ocupado:
@@ -295,11 +375,17 @@ def main() -> None:
     if ocupado:
         mensagem = st.session_state.pop("mensagem_pendente")
         try:
-            novo = processar_turno(mensagem=mensagem, fase=turno["fase"], contexto=contexto, banco=banco)
+            novo = processar_turno(
+                mensagem=mensagem,
+                fase=turno["fase"],
+                contexto=contexto,
+                banco=banco,
+            )
         except Exception as erro:
             _logger.error("Falha ao processar turno do atendimento: %s", type(erro).__name__)
             novo = {
-                **turno, "origem_resposta": "regras",
+                **turno,
+                "origem_resposta": "regras",
                 "resposta": "Houve uma falha neste turno. Confira o estado da sua solicitação antes de continuar.",
             }
         # O executor é serial. Registra o resultado antes do próximo ponto de rerun.

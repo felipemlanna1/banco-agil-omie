@@ -54,8 +54,10 @@ def normalizar_cpf(texto: str) -> str:
     """Aceita CPF apenas em dígitos ou na máscara usual, mantendo zeros."""
     if isinstance(texto, str):
         valor = texto.strip()
-        if re.fullmatch(r"[0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}", valor):
-            return valor.replace(".", "").replace("-", "")
+        if len(valor) == 14 and valor[3] == valor[7] == "." and valor[11] == "-":
+            valor = valor[:3] + valor[4:7] + valor[8:11] + valor[12:]
+        if len(valor) == 11 and valor.isascii() and valor.isdecimal():
+            return valor
     raise ValueError("Informe um CPF com 11 dígitos.")
 
 
@@ -64,9 +66,13 @@ def normalizar_nascimento(texto: str) -> str:
     if isinstance(texto, str):
         valor = texto.strip()
         try:
-            if re.fullmatch(r"[0-9]{2}/[0-9]{2}/[0-9]{4}", valor):
-                return datetime.strptime(valor, "%d/%m/%Y").date().isoformat()
-            if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", valor):
+            partes = [parte.strip() for parte in valor.split("/")]
+            if [len(parte) for parte in partes] == [2, 2, 4] and all(
+                parte.isascii() and parte.isdecimal() for parte in partes
+            ):
+                dia, mes, ano = map(int, partes)
+                return date(ano, mes, dia).isoformat()
+            if len(valor) == 10 and valor[4] == valor[7] == "-":
                 return date.fromisoformat(valor).isoformat()
         except ValueError:
             pass
@@ -115,7 +121,9 @@ def calcular_score(
     categoria = "".join(c for c in categoria if not unicodedata.combining(c))
     peso_emprego = {"formal": 300, "autonomo": 200, "desempregado": 0}
     if categoria not in peso_emprego or type(dependentes) is not int or dependentes < 0:
-        raise ValueError("Informe um tipo de emprego válido e um número de dependentes não negativo.")
+        raise ValueError(
+            "Informe um tipo de emprego válido e um número de dependentes não negativo."
+        )
     if type(tem_dividas) is not bool:
         raise ValueError("Informe se há dívidas ativas.")
 
@@ -136,7 +144,9 @@ def _ler_csv(arquivo: Path, colunas: tuple[str, ...]) -> list[dict[str, str]]:
             if leitor.fieldnames != list(colunas):
                 raise DadosIndisponiveis(f"Cabeçalho inválido em {arquivo.name}.")
             linhas = list(leitor)
-            if any(None in linha or any(campo is None for campo in linha.values()) for linha in linhas):
+            if any(
+                None in linha or any(campo is None for campo in linha.values()) for linha in linhas
+            ):
                 raise DadosIndisponiveis(f"Linha inválida em {arquivo.name}.")
             return linhas
     except (OSError, UnicodeError, csv.Error) as erro:
@@ -190,7 +200,9 @@ class BancoCsv:
             with self._bloqueio:
                 yield
         except Timeout as erro:
-            raise DadosIndisponiveis("A base de atendimento está ocupada. Tente novamente.") from erro
+            raise DadosIndisponiveis(
+                "A base de atendimento está ocupada. Tente novamente."
+            ) from erro
         except OSError as erro:
             raise DadosIndisponiveis("Não foi possível acessar a base de atendimento.") from erro
 
@@ -217,7 +229,10 @@ class BancoCsv:
         cpf, nascimento = normalizar_cpf(cpf), normalizar_nascimento(nascimento)
         with self._acesso_csv():
             cliente = self._clientes().get(cpf)
-            return cliente is not None and normalizar_nascimento(cliente["data_nascimento"]) == nascimento
+            return (
+                cliente is not None
+                and normalizar_nascimento(cliente["data_nascimento"]) == nascimento
+            )
 
     def _historico(self) -> list[dict[str, str]]:
         arquivo = "solicitacoes_aumento_limite.csv"
@@ -280,7 +295,9 @@ class BancoCsv:
         self, cpf: str, novo_limite: Decimal, *, score_esperado: int | None = None
     ) -> ResultadoSolicitacao:
         cpf, novo_limite = normalizar_cpf(cpf), ler_dinheiro(novo_limite)
-        if score_esperado is not None and (type(score_esperado) is not int or not 0 <= score_esperado <= 1000):
+        if score_esperado is not None and (
+            type(score_esperado) is not int or not 0 <= score_esperado <= 1000
+        ):
             raise ValueError("O score esperado deve ser um inteiro entre 0 e 1000.")
         arquivo = self._diretorio / "solicitacoes_aumento_limite.csv"
         with self._acesso_csv():
@@ -295,7 +312,8 @@ class BancoCsv:
                 raise ValueError("O novo limite precisa ser maior que o limite atual.")
 
             pendentes = (
-                linha for linha in reversed(historico)
+                linha
+                for linha in reversed(historico)
                 if linha["cpf_cliente"] == cpf
                 and linha["status_pedido"] == "pendente"
                 and Decimal(linha["novo_limite_solicitado"]) == novo_limite
@@ -314,7 +332,9 @@ class BancoCsv:
                 _gravar_csv(arquivo, SOLICITACOES, historico)
 
             teto = self._limite_para_score(_score_csv(cliente["score"]))
-            status: Literal["aprovado", "rejeitado"] = "aprovado" if novo_limite <= teto else "rejeitado"
+            status: Literal["aprovado", "rejeitado"] = (
+                "aprovado" if novo_limite <= teto else "rejeitado"
+            )
             pedido["status_pedido"] = status
             _gravar_csv(arquivo, SOLICITACOES, historico)
             return ResultadoSolicitacao(atual, novo_limite, status)

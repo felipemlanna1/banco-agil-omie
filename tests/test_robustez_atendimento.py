@@ -202,6 +202,45 @@ def test_data_impossivel_e_explicada_sem_chamar_ia_ou_autenticar():
     assert "cpf" not in turno["contexto"]
 
 
+def test_identificacao_orienta_o_campo_correto_sem_expor_credenciais():
+    verificacoes = []
+
+    class BancoObservado(BancoFicticio):
+        def autenticar(self, cpf, nascimento):
+            verificacoes.append((cpf, nascimento))
+            return super().autenticar(cpf, nascimento)
+
+    banco = BancoObservado()
+    turno = {"contexto": None}
+    entradas = (
+        ("Quero me identificar", Etapa.CPF, "CPF"),
+        ("20/05/1990", Etapa.CPF, "primeiro o CPF"),
+        ("CPF: 012.345", Etapa.CPF, "11 dígitos"),
+        ("Meu CPF fictício é: 012.345.678-99", Etapa.NASCIMENTO, "data de nascimento"),
+        ("012.345.678-99", Etapa.NASCIMENTO, "Agora só preciso da data de nascimento"),
+        ("Meu CPF é 123.456.789-01", Etapa.NASCIMENTO, "Quero corrigir meu CPF"),
+        ("31/02/1990", Etapa.NASCIMENTO, "Confira o dia, o mês e o ano"),
+        ("Minha data de nascimento é: 20 / 05 / 1990", Etapa.ASSUNTO, "Dados confirmados"),
+    )
+    for mensagem, etapa, orientacao in entradas:
+        turno = processar_turno(
+            mensagem=mensagem,
+            contexto=turno["contexto"],
+            banco=banco,
+            redator_integral=ferramenta_inesperada,
+        )
+        assert turno["origem_resposta"] == "regras"
+        assert turno["contexto"]["etapa"] == etapa
+        assert orientacao in turno["resposta"]
+        assert CPF_A not in turno["resposta"] and CPF_B not in turno["resposta"]
+        assert "falhas" not in turno["contexto"]
+        assert bool(verificacoes) == (etapa == Etapa.ASSUNTO)
+
+    assert turno["contexto"]["cpf"] == CPF_A
+    assert verificacoes == [(CPF_A, NASCIMENTO_A)]
+    assert banco.consultas == []
+
+
 @pytest.mark.parametrize(("complemento", "origem"), [
     ("Se precisar, posso ajudar com outro serviço.", "ia_local_e_regras"),
     ("Seu atendimento foi encerrado.", "contingencia"),
